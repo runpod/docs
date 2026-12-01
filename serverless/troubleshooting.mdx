@@ -176,16 +176,18 @@ Very large models (400 GB or more) can take longer than the default to load, esp
 
 ### OOM errors
 
-A GPU out-of-memory error is the most common recognized startup failure. It happens when the model weights or the KV cache don't fit in GPU memory, including the memory vLLM reserves up front for CUDA graphs.
+A GPU out-of-memory error is the most common recognized startup failure. It happens when the model weights or the KV cache don't fit in GPU memory, including the memory vLLM reserves up front for CUDA graphs. The worker also treats vLLM's `Cannot auto-fit max_model_len` error as an out-of-memory failure. vLLM reports it when `MAX_MODEL_LEN=auto` and the model weights leave no GPU memory for the KV cache.
 
-When vLLM runs out of memory during startup, the worker relaunches it once with a smaller memory footprint before reporting an error:
+When vLLM runs out of memory during startup, the worker relaunches it with a smaller memory footprint before reporting an error. It does this in up to two stages, and the second stage keeps the changes from the first:
 
-- It sets `ENFORCE_EAGER=true`, which disables CUDA graphs and frees the memory reserved for them. This overrides an explicit `ENFORCE_EAGER=false`.
-- It lowers `MAX_NUM_BATCHED_TOKENS` to `8192` when the variable is unset, set to `0`, or set higher than `8192`. Its default doubled to `16384` in vLLM v0.28, which doubles peak activation memory.
+1. The worker shrinks the batch and keeps CUDA graphs enabled, so the endpoint keeps its usual speed. It lowers `MAX_NUM_BATCHED_TOKENS` to `8192` when the variable is unset, set to `0`, or set higher than `8192`. Its default doubled to `16384` in vLLM v0.28, which doubles peak activation memory. It also lowers `MAX_NUM_SEQS` to the value of `MAX_CONCURRENCY` (default `30`) when `MAX_NUM_SEQS` is set higher. When `MAX_NUM_SEQS` is unset, the worker sets it to `MAX_CONCURRENCY` only if `MAX_CONCURRENCY` is below 256, the lowest default vLLM uses.
+2. If vLLM runs out of memory again, the worker sets `ENFORCE_EAGER=true`, which disables CUDA graphs and frees the memory reserved for them. This overrides an explicit `ENFORCE_EAGER=false`.
 
-If the relaunch succeeds, the endpoint serves requests, but without CUDA graphs it can be slower than usual. The worker logs a warning for each setting it changed, so check the [logs](/serverless/development/logs) when an endpoint on a tight GPU is slower than expected. To avoid the extra launch, set `ENFORCE_EAGER=true` and `MAX_NUM_BATCHED_TOKENS=8192` yourself, or use one of the fixes below so the model fits with its default settings.
+The worker skips a stage that would change nothing, so it never relaunches with the same footprint. For example, it goes straight to the second stage when both batch settings are already at or below these values, and skips the second stage when CUDA graphs are already off. Flags you pass in `VLLM_EXTRA_ARGS`, such as `--max-num-seqs` or `--no-enforce-eager`, take precedence over the matching environment variables, so the worker leaves those settings unchanged. If no stage can change anything, the worker returns a `startup_error` right away (see [vLLM worker fails to start](#vllm-worker-fails-to-start)).
 
-If `ENFORCE_EAGER` is already `true` and `MAX_NUM_BATCHED_TOKENS` is already `8192` or lower, the worker skips the relaunch because it would run out of memory the same way. It returns a `startup_error` right away (see [vLLM worker fails to start](#vllm-worker-fails-to-start)). If the relaunch also runs out of memory, the `startup_error` message states that the retry already ran. To make the model fit:
+If a relaunch succeeds, the endpoint serves requests. The worker logs a warning for each stage it applies. After vLLM starts, the worker logs the changes it made and whether CUDA graphs are enabled. Without CUDA graphs, the endpoint can be slower than usual, so check the [logs](/serverless/development/logs) when an endpoint on a tight GPU is slower than expected. To avoid the extra launches, set these values yourself, or use one of the fixes below so the model fits with its default settings.
+
+If every relaunch runs out of memory, the `startup_error` message lists the changes the worker already made and suggests only the fixes that remain. To make the model fit:
 
 - Lower `MAX_MODEL_LEN` or `MAX_NUM_SEQS` to shrink the KV cache.
 - Use a quantized checkpoint of the model.
