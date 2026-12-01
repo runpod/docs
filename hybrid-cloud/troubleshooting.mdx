@@ -1,24 +1,31 @@
 ---
 title: "Troubleshoot private compute"
 sidebarTitle: "Troubleshooting"
-description: "Fix common Runpod Hybrid Cloud problems, including failed hardware verification, compute stuck in a status, and missing GPUs in the picker."
+description: "Fix common Runpod Hybrid Cloud problems, including failed verification checks, compute stuck in a status, and missing GPUs in the picker."
 ---
 
 This page covers the most common problems when you connect and use private compute, and what to do about each.
 
 ## Verification failed
 
-When your compute's status is **Verification failed**, the automated hardware checks found a problem with the machine or its configuration. Running verification again without changing anything gives the same result. Fix the underlying issue first, then retry verification.
+When your compute's status is **Verification failed**, one or more automated checks found a problem with the machine or its configuration. Running verification again without changing anything gives the same result. Fix the underlying issue first, then run verification again.
 
-To see which checks failed, open your compute on the **Hybrid Cloud** page and go to the **Verifications** tab.
+To see which checks failed, open your compute on the **Hybrid Cloud** page and go to the **Verifications** tab. Checks are grouped by area: GPU, Storage, Network, OS & kernel, Docker, and Runpod agent. After you fix the problem, click **Re-run verification** on the same tab.
 
-### DockerFS
+### Runpod configuration file present and valid
 
-The disk mounted at `/var/lib/docker` is too small. The failure message shows the size it found and the size it requires.
+The file `/etc/runpod/config.json` is missing or invalid. The networking command from the onboarding window creates this file.
 
-To fix this, mount a dedicated disk that meets the Docker disk size in [Requirements](/hybrid-cloud/setup#requirements) at `/var/lib/docker`, then retry verification.
+To fix this:
 
-### DockerFstabUUID
+1. Run the networking command from the onboarding window again.
+2. Check that the file exists and that `publicIp` shows your machine's public IP address:
+   ```bash
+   cat /etc/runpod/config.json
+   ```
+3. Reboot the machine, then run verification again.
+
+### Docker storage mount uses a stable disk identifier
 
 The Docker disk is mounted in `/etc/fstab` by its device name, such as `/dev/sdb` or `/dev/md0`, instead of by its UUID. Device names can change when the machine reboots, which can stop the Docker disk from mounting.
 
@@ -36,29 +43,42 @@ To fix this:
    UUID=DISK_UUID  /var/lib/docker  xfs  defaults  0  0
    ```
 
-3. Check that the disk mounts correctly, then retry verification:
+3. Check that the disk mounts correctly, then run verification again:
 
    ```bash
    sudo mount -a
    ```
 
-### CUDA Open Variant
+### GPU driver uses the supported package variant
 
 The machine has the wrong variant of the NVIDIA driver installed, usually the server variant packages. Runpod requires the open kernel module variant, and the Runpod installer installs the driver for you.
 
-To fix this, remove any NVIDIA driver packages you installed before onboarding, reboot the machine, and retry verification. To see which NVIDIA packages are installed, run:
+To fix this, remove any NVIDIA driver packages you installed before onboarding, reboot the machine, and run verification again. To see which NVIDIA packages are installed, run:
 
 ```bash
 dpkg -l | grep nvidia
 ```
 
+### Swap absent from fstab or Swap disabled
+
+Swap is turned on, or `/etc/fstab` still has a swap entry. Runpod requires swap to be off.
+
+To fix this:
+
+1. Turn off swap:
+   ```bash
+   sudo swapoff -a
+   ```
+2. In `/etc/fstab`, delete or comment out any line with `swap` in it, so swap stays off after a reboot.
+3. Run verification again.
+
 ## Verification timed out
 
-**Verification timed out** means Runpod couldn't connect to your machine to run the hardware checks. To fix this:
+**Verification timed out** means Runpod couldn't connect to your machine to run the checks. To fix this:
 
 1. Make sure `sshd` is listening on all network interfaces, not only on localhost.
-2. Check that your firewall allows the inbound and outbound traffic listed in [Requirements](/hybrid-cloud/setup#requirements).
-3. Retry verification.
+2. Check that your firewall, and your cloud provider's firewall if you use one, allows the traffic listed in [Network requirements](/hybrid-cloud/setup#network-requirements).
+3. Run verification again.
 
 ## Compute stuck in pending install
 
@@ -66,11 +86,15 @@ dpkg -l | grep nvidia
 
 1. Make sure the install command finished without errors. If you aren't sure, run it again.
 2. Check that the machine can make outbound connections to the internet.
-3. Confirm that you rebooted the machine after you configured networking.
+3. Confirm that you ran the networking command and rebooted the machine.
 
 ## Compute stuck in verification in progress
 
-Verification usually completes within 30 minutes. If your compute stays in **Verification in progress** for longer than that, [contact Runpod support](#get-help) with the compute name, and they'll help you complete verification.
+Verification usually takes about 10 minutes. If your compute stays in **Verification in progress** for longer than 30 minutes, [contact Runpod support](#get-help) with the compute name, and they'll help you complete verification.
+
+## Compute is offline
+
+**Offline** means your compute is verified but isn't available for workloads. [Contact Runpod support](#get-help) with the compute ID shown on the compute's **Details** tab.
 
 ## Compute doesn't appear in the GPU picker
 
@@ -82,7 +106,7 @@ If you can't find your compute's GPU when you deploy a Pod:
 
 ## Get help
 
-Runpod Hybrid Cloud is in alpha, and each customer works with the Runpod team during onboarding. If these steps don't fix the problem, contact Runpod support and include the compute name and its current status.
+Runpod Hybrid Cloud is in alpha, and each customer works with the Runpod team during onboarding. If these steps don't fix the problem, contact Runpod support and include the compute name, compute ID, and current status.
 
 ## Next steps
 

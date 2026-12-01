@@ -10,7 +10,7 @@ This guide walks you through connecting a machine you own to Runpod. After you a
 
 - An [organization](/organizations/orgs-overview) with Hybrid Cloud enabled. During alpha, the Runpod team enables this for you.
 - An organization role that allows you to add compute. See [Roles](/organizations/org-roles).
-- A single machine with at least one GPU. If you need multi-node support, such as machines connected by InfiniBand or a similar fabric, [contact the Runpod team](https://www.runpod.io/hybrid-cloud) to discuss your use case.
+- A single machine with at least one NVIDIA GPU. If you need multi-node support, such as machines connected by InfiniBand or a similar fabric, [contact the Runpod team](https://www.runpod.io/hybrid-cloud) to discuss your use case.
 - SSH access to the machine, with permission to install software.
 
 ### Hardware requirements
@@ -19,24 +19,46 @@ Your machine must meet these hardware requirements:
 
 | Requirement | Value |
 |---|---|
-| Operating system | Ubuntu 22.04 or 24.04 with a kernel from 6.8 up to (but not including) 7.0, or Ubuntu 26.04 with a kernel from 7.0 up to (but not including) 8.0. |
-| GPU drivers | None preinstalled. The Runpod installer manages GPU drivers. |
+| Operating system | Ubuntu 24.04 LTS or 26.04 LTS. |
+| GPU drivers | None preinstalled. The Runpod installer installs the NVIDIA driver and CUDA. |
 | Root disk | At least 200 GB. |
-| Docker disk | A dedicated disk of at least 600GB (6 TB recommended). You select this disk during installation, and the installer formats it. |
+| Docker disk | A dedicated, empty disk of at least 600 GB. You select this disk during installation, and the installer formats it. |
 | Disk throughput | At least 150 MB/s. |
+| Swap | Turned off, with no swap entry in `/etc/fstab`. |
 | Clock | Time synchronization through NTP (outbound UDP 123). |
 
 ### Network requirements
 
-Your machine needs the following network access:
+Your machine needs a public IPv4 address and the following network access:
 
 | Direction | Traffic | When it's needed |
 |---|---|---|
-| Outbound | UDP 4242 | Always. Connects your machine to the Runpod control plane. |
+| Outbound | UDP 4242 | Always. The host controller connects to the Runpod control plane over an encrypted connection. |
 | Outbound | TCP 443 and DNS (port 53) | Always. Reaches the rest of the Runpod control plane. |
 | Outbound | UDP 123 | Always. Keeps the machine's clock in sync (NTP). |
 | Outbound | UDP to any port | Only if you need Pod migration or other host-to-host connections. |
-| Inbound | TCP and UDP within ports 10000 and 20000 | These ports must be open for automated verification to pass. Ports in this range are needed only if you need non-HTTP access to your Pods, such as raw TCP or UDP ports. |
+| Inbound | TCP 10000 and 20000 | During verification. You can close these ports after your compute is **Online**. |
+| Inbound | TCP and UDP within ports 10000–20000 | Only if you need direct TCP or UDP access to your Pods. HTTP traffic to Pods goes through the Runpod proxy. |
+
+{/* PENDING (Mark): onboarding steps also open 8008, 2009, 2002 and 9419–9425 (private only). Add here if customers need them. */}
+
+If your machine runs in a public cloud, also allow this traffic in your cloud provider's firewall, such as an AWS security group.
+
+## Check your machine
+
+Before you install, connect to the machine over SSH and confirm it meets the requirements:
+
+```bash
+lsb_release -d; uname -r     # Ubuntu version and kernel
+lsblk                        # disks: find the empty Docker disk
+df -h /                      # root disk size
+lspci | grep -i nvidia       # GPUs
+swapon --show                # should print nothing
+```
+
+<Warning>
+  If `nvidia-smi` isn't found, Ubuntu suggests installing an `nvidia-utils` package. Don't install it. The Runpod installer installs the driver it needs, and a driver you install yourself can fail verification.
+</Warning>
 
 ## Add your compute
 
@@ -54,15 +76,42 @@ Your machine needs the following network access:
   <Step title="Install the host controller">
     Copy the install command shown in the console. Open an SSH session on your machine, paste the command, and run it.
 
-    When the installer asks, select the dedicated Docker disk. The installer formats this disk, so make sure it doesn't contain data you need.
+    The installer asks a few questions:
 
-    The host controller is a small program that connects your machine to Runpod over an encrypted connection that the machine opens outbound.
+    1. When it asks `Do you want to use partition or disk?`, enter `Disk`.
+    2. When it asks which disk to use, select your empty Docker disk. Don't select the disk your operating system is on. The installer formats the disk you select.
+
+    The installer then installs the NVIDIA driver and CUDA, and starts the host controller. The host controller is a small program that connects your machine to Runpod over an encrypted connection that the machine opens outbound.
+
+    When the installer finishes, it asks you to reboot. Don't reboot yet. Configure networking first.
+
+    <Tip>
+      Run the install command on its own, and don't paste anything else while it runs. Extra input at a prompt makes the installer stop with an `expected newline` error. If that happens, run the install command again.
+    </Tip>
   </Step>
-  <Step title="Configure networking and reboot">
-    In the same onboarding window that shows the install command, copy the networking command and paste it into your SSH session. The command sets your machine's public and private IP addresses. Make sure the ports listed in [Network requirements](#network-requirements) are open, then reboot the machine.
+  <Step title="Configure networking">
+    In the same onboarding window that shows the install command, copy the networking command and run it in your SSH session. The command detects your machine's public IP address and writes it, with the port range for Pods, to `/etc/runpod/config.json`.
+
+    Check the file:
+
+    ```bash
+    cat /etc/runpod/config.json
+    ```
+
+    Make sure `publicIp` shows your machine's public IP address. If your machine reaches the internet through a NAT gateway or shared outbound IP, the detected address may be wrong. In that case, edit the file and set `publicIp` to the address that reaches your machine.
+
+    Then make sure the ports in [Network requirements](#network-requirements) are open.
   </Step>
-  <Step title="Wait for verification">
-    Once the host controller reports in, Runpod configures the machine and runs automated hardware checks. Verification usually takes several minutes, and you don't need to do anything during this step. Follow progress on the **Hybrid Cloud** page.
+  <Step title="Reboot and wait for verification">
+    Reboot the machine:
+
+    ```bash
+    sudo reboot
+    ```
+
+    Once the host controller reports in, Runpod runs automated checks on the operating system, storage, network, GPU driver, CUDA, and GPU health, and confirms that a container can run. Verification usually takes about 10 minutes, and you don't need to do anything during this step.
+
+    Follow progress on the **Hybrid Cloud** page. Statuses update automatically, so you don't need to refresh the page. To see each check, open your compute and go to the **Verifications** tab.
   </Step>
 </Steps>
 
@@ -74,11 +123,11 @@ Each entry on the **Hybrid Cloud** page shows one of these statuses:
 |---|---|
 | Pending install | The compute has been added, but the host controller hasn't reported in yet. |
 | Pending verification | The host controller is installed and the compute is registered. Runpod is preparing it for verification. |
-| Verification in progress | Runpod is running automated hardware checks. |
+| Verification in progress | Runpod is running automated checks. |
 | Online | The compute passed verification. Your team can deploy Pods on it. |
-| Verification failed | The hardware checks found a problem. See [Troubleshooting](/hybrid-cloud/troubleshooting). |
-| Verification timed out | Runpod couldn't connect to the machine to run the hardware checks. See [Troubleshooting](/hybrid-cloud/troubleshooting#verification-timed-out). |
-| Offline | Runpod can't reach the machine's host controller. |
+| Verification failed | One or more checks failed. See [Troubleshooting](/hybrid-cloud/troubleshooting). |
+| Verification timed out | Runpod couldn't connect to the machine to run the checks. See [Troubleshooting](/hybrid-cloud/troubleshooting#verification-timed-out). |
+| Offline | The compute is verified but isn't available for workloads. See [Troubleshooting](/hybrid-cloud/troubleshooting#compute-is-offline). |
 | Under maintenance | The compute is in maintenance mode and isn't accepting new workloads. |
 
 Compute you add is visible only to your organization. It isn't listed on the Runpod marketplace or made available to other customers.
