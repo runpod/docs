@@ -529,6 +529,16 @@
         },
         "example": 30
       },
+      "BillingGpuTypeId": {
+        "name": "gpuTypeId",
+        "in": "query",
+        "required": false,
+        "description": "Filter to spend on one GPU type, as returned by GET /v2/catalog/gpus. CPU pods and CPU serverless workers have no GPU type, so their spend is left out when this is set.\n",
+        "schema": {
+          "type": "string"
+        },
+        "example": "NVIDIA GeForce RTX 4090"
+      },
       "MetricsStartTime": {
         "name": "startTime",
         "in": "query",
@@ -1802,7 +1812,7 @@
           "disk": {
             "type": "integer",
             "minimum": 1,
-            "description": "Container disk in GB (ephemeral, wiped on restart)",
+            "description": "Container disk in GB (ephemeral, wiped on restart). On CPU, bounded\nby the selected vCPU count times `maxContainerDiskGbPerVcpu` from\n`GET /v2/catalog/cpus`; a larger value is a 400.\n",
             "examples": [
               50
             ]
@@ -3467,9 +3477,9 @@
               "string",
               "null"
             ],
-            "description": "Short hash of the commit that triggered the build.",
+            "description": "Full SHA of the commit that triggered the build.",
             "examples": [
-              "abc1234"
+              "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812"
             ]
           },
           "commitMessage": {
@@ -4762,6 +4772,20 @@
             "$ref": "#/components/schemas/ContainerConfig"
           },
           {
+            "if": {
+              "not": {
+                "required": [
+                  "templateId"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "image"
+              ]
+            }
+          },
+          {
             "type": "object",
             "required": [
               "name"
@@ -4843,19 +4867,7 @@
             }
           }
         ],
-        "unevaluatedProperties": false,
-        "if": {
-          "not": {
-            "required": [
-              "templateId"
-            ]
-          }
-        },
-        "then": {
-          "required": [
-            "image"
-          ]
-        }
+        "unevaluatedProperties": false
       },
       "UpdatePodRequest": {
         "allOf": [
@@ -8378,6 +8390,7 @@
           "group",
           "vcpu",
           "ramGbPerVcpu",
+          "maxContainerDiskGbPerVcpu",
           "price"
         ],
         "properties": {
@@ -8429,6 +8442,13 @@
             "description": "GB of RAM allocated per vCPU. Multiply by the chosen vCPU\ncount (within `vcpu.min`..`vcpu.max`) to get the total RAM\nfor an instance of this flavor. May be fractional.\n",
             "examples": [
               2.5
+            ]
+          },
+          "maxContainerDiskGbPerVcpu": {
+            "type": "integer",
+            "description": "Largest container disk in GB allowed per vCPU. Multiply by the\nchosen vCPU count (within `vcpu.min`..`vcpu.max`) to get the\nbiggest container disk this flavor accepts, and raise the vCPU\ncount to raise that ceiling. An endpoint listing several CPU\nconfigurations is held to the smallest of those products.\nApplies to every CPU workload —\npods and serverless endpoints alike — on create and on update.\nAttaching a network volume does not lift it; network volume\ncapacity is separate from container disk.\n",
+            "examples": [
+              15
             ]
           },
           "price": {
@@ -9303,7 +9323,9 @@
           {
             "type": "object",
             "required": [
-              "podId"
+              "podId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "podId": {
@@ -9311,6 +9333,23 @@
                 "description": "The pod this record bills. When the podId filter is set every record carries that id; otherwise one record is emitted per pod per bucket.\n",
                 "examples": [
                   "pod_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Compute time billed for the pod in the bucket, in milliseconds.",
+                "examples": [
+                  43200000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest container disk size billed for the pod in the bucket, in GB; the pod volume is not included. A size, not usage: it does not grow with the length of the bucket.\n",
+                "examples": [
+                  50
                 ]
               }
             }
@@ -9371,7 +9410,9 @@
           {
             "type": "object",
             "required": [
-              "serverlessId"
+              "serverlessId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "serverlessId": {
@@ -9379,6 +9420,23 @@
                 "description": "The serverless endpoint this record bills. When the serverlessId filter is set every record carries that id; otherwise one record is emitted per serverless endpoint per bucket.\n",
                 "examples": [
                   "ep_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Worker time billed for the endpoint in the bucket, summed across its workers, in milliseconds.\n",
+                "examples": [
+                  3600000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest worker disk size billed for the endpoint in the bucket, in GB. A size, not usage: it does not grow with the length of the bucket or the number of workers.\n",
+                "examples": [
+                  20
                 ]
               }
             }
@@ -9454,7 +9512,9 @@
           {
             "type": "object",
             "required": [
-              "networkVolumeId"
+              "networkVolumeId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "networkVolumeId": {
@@ -9462,6 +9522,23 @@
                 "description": "The network volume this record bills. When the networkVolumeId filter is set every record carries that id; otherwise one record is emitted per network volume per bucket.\n",
                 "examples": [
                   "vol_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Storage time billed for the volume in the bucket, in milliseconds. Volumes are billed hourly, so this is a whole number of hours. While the size stays the same, GB-hours are diskSpaceBilledGb × timeBilledMs / 3,600,000.\n",
+                "examples": [
+                  86400000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest volume size billed in the bucket, in GB. A size, not usage: it does not grow with the length of the bucket.\n",
+                "examples": [
+                  100
                 ]
               }
             }
@@ -9562,6 +9639,13 @@
                   "null"
                 ],
                 "description": "The podId filter applied, if any."
+              },
+              "gpuTypeId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The gpuTypeId filter applied, if any."
               }
             }
           }
@@ -9581,6 +9665,13 @@
                   "null"
                 ],
                 "description": "The serverlessId filter applied, if any."
+              },
+              "gpuTypeId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The gpuTypeId filter applied, if any."
               }
             }
           }
@@ -16469,7 +16560,7 @@
                         {
                           "id": "build_abc123",
                           "status": "COMPLETED",
-                          "commitHash": "abc1234",
+                          "commitHash": "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812",
                           "commitMessage": "bump model",
                           "branch": "main",
                           "commitDate": "2026-06-01T12:00:00Z",
@@ -16583,7 +16674,7 @@
                     "value": {
                       "id": "build_abc123",
                       "status": "COMPLETED",
-                      "commitHash": "abc1234",
+                      "commitHash": "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812",
                       "commitMessage": "bump model",
                       "branch": "main",
                       "commitDate": "2026-06-01T12:00:00Z",
@@ -18753,7 +18844,7 @@
         "summary": "List external volumes",
         "x-mint": {
           "metadata": {
-            "description": "List external volumes (customer-owned storage) registered to your Runpod account through the REST API, using cursor pagination for more results."
+            "description": "List the external volumes (customer-owned storage) registered to your Runpod account through the REST API, using cursor pagination to retrieve additional results."
           }
         },
         "description": "Returns the external volumes registered to the authenticated account,\ncursor-paginated newest-first; an omitted `limit` defaults to 1000.\nFollow `pagination.nextCursor` until `hasNextPage` is false.\n",
@@ -20372,6 +20463,7 @@
                             "max": 32
                           },
                           "ramGbPerVcpu": 2.5,
+                          "maxContainerDiskGbPerVcpu": 10,
                           "price": {
                             "securePerVcpu": 0.04,
                             "serverlessPerVcpu": 0.03
@@ -20486,6 +20578,7 @@
                         "max": 32
                       },
                       "ramGbPerVcpu": 2.5,
+                      "maxContainerDiskGbPerVcpu": 10,
                       "price": {
                         "securePerVcpu": 0.04,
                         "serverlessPerVcpu": 0.03
@@ -23969,7 +24062,7 @@
             "description": "Retrieve time-bucketed billing details for one or all Runpod Pods, including GPU, CPU, disk, total costs, and query metadata."
           }
         },
-        "description": "Returns pod-only billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use podId to narrow the response to one GPU or CPU pod; without it, records are emitted per pod per bucket. Each record includes podId, GPU, CPU, disk, and total amounts, while metadata echoes the resolved query and totals across the pod records. Use listBilling when you need aggregate spend across every billable resource family.\n",
+        "description": "Returns pod-only billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use podId to narrow the response to one GPU or CPU pod; without it, records are emitted per pod per bucket; gpuTypeId narrows it to one GPU type. Each record includes podId, GPU, CPU, disk, and total amounts, plus the time and disk size billed, while metadata echoes the resolved query and totals across the pod records. Use listBilling when you need aggregate spend across every billable resource family.\n",
         "tags": [
           "Billing"
         ],
@@ -23995,6 +24088,9 @@
               "type": "string"
             },
             "example": "pod_abc123"
+          },
+          {
+            "$ref": "#/components/parameters/BillingGpuTypeId"
           }
         ],
         "responses": {
@@ -24025,7 +24121,9 @@
                           "totalAmount": 12.34,
                           "gpuAmount": 11.1,
                           "cpuAmount": 0,
-                          "diskAmount": 1.24
+                          "diskAmount": 1.24,
+                          "timeBilledMs": 43200000,
+                          "diskSpaceBilledGb": 50
                         }
                       ],
                       "metadata": {
@@ -24090,7 +24188,7 @@
             "description": "Retrieve time-bucketed billing history for one or all Runpod Serverless endpoints, including compute, disk, platform, and total costs."
           }
         },
-        "description": "Returns serverless endpoint billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use serverlessId to filter to one endpoint; without it, records are emitted per serverless endpoint per bucket. Each record reports endpoint-level GPU, CPU, disk, and total amounts. This is distinct from pod billing, which covers standalone GPU and CPU pod costs rather than serverless endpoint workloads.\n",
+        "description": "Returns serverless endpoint billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use serverlessId to filter to one endpoint; without it, records are emitted per serverless endpoint per bucket; gpuTypeId narrows it to one GPU type. Each record reports endpoint-level GPU, CPU, disk, and total amounts, plus the worker time and disk size billed. This is distinct from pod billing, which covers standalone GPU and CPU pod costs rather than serverless endpoint workloads.\n",
         "tags": [
           "Billing"
         ],
@@ -24116,6 +24214,9 @@
               "type": "string"
             },
             "example": "jpnw0v75y3qoql"
+          },
+          {
+            "$ref": "#/components/parameters/BillingGpuTypeId"
           }
         ],
         "responses": {
@@ -24147,7 +24248,9 @@
                           "gpuAmount": 8.5,
                           "cpuAmount": 0,
                           "diskAmount": 0.4,
-                          "feeAmount": 0
+                          "feeAmount": 0,
+                          "timeBilledMs": 3600000,
+                          "diskSpaceBilledGb": 20
                         }
                       ],
                       "metadata": {
@@ -24315,7 +24418,7 @@
             "description": "Retrieve time-bucketed billing history for one or all Runpod network volumes, including storage tiers, totals, and query metadata."
           }
         },
-        "description": "Returns network volume billing history for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use networkVolumeId to filter to one volume; without it, records are emitted per volume per bucket. Each record includes standard storage, high-performance storage, and total amounts, while metadata reports the resolved query, distinct volume count, and totals across the returned records.\n",
+        "description": "Returns network volume billing history for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use networkVolumeId to filter to one volume; without it, records are emitted per volume per bucket. Each record includes standard storage, high-performance storage, and total amounts, plus the storage time and volume size billed, while metadata reports the resolved query, distinct volume count, and totals across the returned records.\n",
         "tags": [
           "Billing"
         ],
@@ -24370,7 +24473,9 @@
                           "networkVolumeId": "2q9m7x4c",
                           "totalAmount": 5.79,
                           "standardAmount": 0,
-                          "highPerformanceAmount": 5.79
+                          "highPerformanceAmount": 5.79,
+                          "timeBilledMs": 86400000,
+                          "diskSpaceBilledGb": 100
                         }
                       ],
                       "metadata": {
