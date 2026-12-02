@@ -1,42 +1,49 @@
 ---
 title: "Set up OIDC and SSO"
 sidebarTitle: "OIDC and SSO"
-description: "Connect your identity provider to a Runpod Kubernetes cluster with OIDC so users sign in to kubectl with single sign-on."
+description: "Connect your identity provider to a Runpod Kubernetes cluster with OIDC so users sign in to kubectl and Headlamp with SSO."
 ---
 
-{/* DRAFT (DOCS-616, source issue E-4018). When this page is published, replace the "Help" section on the OIDC tab of the cluster users modal in main-ui with a link here. Only Okta is documented so far; add Entra ID, Google Workspace, and Auth0 once tested. */}
+{/* DRAFT (DOCS-616). Sources: E-4018 (OIDC, In Prod) and E-4058 (Headlamp OIDC sign-in, In Prod). When this page is published, replace the "Help" section on the OIDC tab of the cluster users modal in main-ui with a link here (DOCS-616). Only Okta is documented. Add Entra ID, Google Workspace, and Auth0 when tested. */}
 
-You can connect your own OpenID Connect (OIDC) identity provider to a Runpod Kubernetes cluster. Users then sign in to `kubectl` with single sign-on, and their identity provider groups map to cluster roles.
+You can connect your own OpenID Connect (OIDC) identity provider to a Runpod Kubernetes cluster. Users then sign in to `kubectl` and to the Headlamp dashboard with single sign-on, and their identity provider groups map to cluster roles.
 
-This page covers what to configure in your identity provider, what to enter in Runpod, and how to set up `kubectl`.
-
-<Note>
-
-Each cluster supports one OIDC issuer. OIDC sign-in isn't available in the Headlamp dashboard.
-
-</Note>
+This page covers what to configure in your identity provider, what to enter in Runpod, and how to set up `kubectl` and Headlamp.
 
 ## Requirements
 
-- A Runpod Kubernetes cluster.
+- A Runpod Kubernetes cluster that is ready.
 - Admin access to your identity provider.
-- An issuer URL that uses HTTPS and is reachable from the internet.
+- An issuer URL that uses HTTPS and is reachable from the internet. An identity provider on a private network doesn't work.
 - `kubectl` and [krew](https://krew.sigs.k8s.io/) installed on each user's machine.
 
-## Step 1: Create an app in your identity provider
+## How OIDC works with cluster users
+
+OIDC gives each person a short-lived credential, and you offboard people in your identity provider. OIDC doesn't replace cluster users. The following sign-in methods work at the same time:
+
+- OIDC users from your identity provider.
+- Cluster users with their own tokens, which are useful for CI and as a fallback if your identity provider is down.
+- The admin token in the kubeconfig.
+
+The cluster adds the prefix `oidc:` to OIDC usernames and groups, so an OIDC identity can never match a built-in `system:` identity.
+
+## Identity provider app
 
 Create an OpenID Connect app for a native or desktop client. `kubectl` runs on the user's machine, so the app must be a public client that uses PKCE and has no client secret.
 
 Configure the app as follows:
 
 - **Grant types**: Authorization code and refresh token.
-- **Redirect URIs**: `http://localhost:8000` and `http://localhost:18000`. The `kubelogin` plugin uses the second address when the first is busy.
+- **Redirect URIs**: Add all of the following:
+  - `http://localhost:8000`
+  - `http://localhost:18000`: The `kubelogin` plugin uses this address when the first is busy.
+  - `https://headlamp.app.CLUSTER_ID.k8s.runpod.net/oidc-callback`: Required for Headlamp sign-in. Replace `CLUSTER_ID` with your cluster ID.
 - **Assignments**: Assign the users or groups that may use the cluster.
 - **Groups claim**: Include a groups claim in the ID token that contains the group names.
 
-## Step 2: Configure OIDC in Runpod
+## Runpod settings
 
-Open the cluster's users dialog in the Runpod console, select the **OIDC** tab, and enter the following settings.
+After the cluster is ready, open the cluster's users dialog in the Runpod console, select the **OIDC** tab, and enter the following settings.
 
 | Setting | Description |
 | --- | --- |
@@ -44,7 +51,7 @@ Open the cluster's users dialog in the Runpod console, select the **OIDC** tab, 
 | **Client ID** | The client ID of the app you created. |
 | **Group mappings** | Map each identity provider group name to a role: admin, developer, or read-only. Use the plain group names. |
 
-The cluster adds the prefix `oidc:` to usernames and groups. Don't include the prefix in your group mappings.
+Don't include the `oidc:` prefix in group mappings. The cluster adds it.
 
 Under **Advanced**, you can change these settings:
 
@@ -52,9 +59,13 @@ Under **Advanced**, you can change these settings:
 - **Groups claim**: The claim that holds the group names. The default is `groups`.
 - **Issuer CA**: A certificate authority certificate. Set this only if your issuer uses a private or self-signed certificate.
 
-{/* TODO: Confirm exact console field labels against main-ui before publishing. */}
+<Note>
+  Saving OIDC settings takes a few minutes. The cluster replaces its control plane servers one at a time, so the Kubernetes API stays available. While the update runs, some servers might not accept OIDC tokens yet.
+</Note>
 
-## Step 3: Set up kubectl
+{/* TODO: Confirm exact console field labels against main-ui. E-4018 says OIDC set on createCluster is not applied, so it is set with an update once the cluster is ready. Confirm the console enforces this. */}
+
+## kubectl
 
 <Steps>
   <Step title="Install kubelogin">
@@ -64,7 +75,7 @@ Under **Advanced**, you can change these settings:
   </Step>
 
   <Step title="Download the kubectl config">
-    On the **OIDC** tab of the cluster users dialog, download the kubectl config and add it to your kubeconfig.
+    On the **OIDC** tab of the cluster users dialog, download the kubectl config and add it to your kubeconfig. The config uses `kubelogin` and has your issuer and client ID filled in.
   </Step>
 
   <Step title="Verify your identity">
@@ -78,22 +89,46 @@ Under **Advanced**, you can change these settings:
   </Step>
 </Steps>
 
-If the output shows no `oidc:` groups, your identity provider may require the `groups` scope. Add `--oidc-extra-scope=groups` to the `exec` arguments in your kubeconfig.
+If the output shows no `oidc:` groups, your identity provider might need the `groups` scope. Add `--oidc-extra-scope=groups` to the `exec` arguments in your kubeconfig.
 
-ServiceAccount tokens keep working alongside OIDC, for example for CI jobs.
+## Headlamp
 
-## Identity provider examples
+When OIDC is configured, the Headlamp dashboard offers sign-in with your identity provider next to token sign-in.
+
+1. Make sure you added the Headlamp redirect URI to your identity provider app. See [Identity provider app](#identity-provider-app).
+2. Open `https://headlamp.app.CLUSTER_ID.k8s.runpod.net`.
+3. Select the OIDC sign-in option and sign in with your identity provider.
+
+A Headlamp session ends when the ID token expires. With Okta, tokens expire after one hour.
+
+{/* TODO: Confirm the Headlamp sign-in button label. E-4058 says Headlamp shows both options when OIDC is configured. */}
+
+## Per-IdP examples
 
 ### Okta
 
 1. Create an app of type **OIDC** with the application type **Native Application**.
 2. Use the organization URL as the issuer: `https://ORG.okta.com`. Don't use the `-admin` URL. If you use a custom authorization server, use `https://ORG.okta.com/oauth2/default` instead.
 3. On the **Sign On** tab of the app, set the groups claim filter.
-4. Add the `--oidc-extra-scope=groups` argument. The Okta organization authorization server lists `groups` as a scope, so the extra scope is likely required.
+4. Add the `--oidc-extra-scope=groups` argument to your kubeconfig. The Okta organization authorization server lists `groups` as a scope, so the extra scope is likely required.
 
 {/* TODO: Add Entra ID, Google Workspace, and Auth0 sections when tested. */}
 
+## Limits
+
+- Each cluster supports one OIDC issuer.
+- You can map groups to cluster-wide roles only. Namespace-scoped role bindings aren't supported.
+- You can't supply custom claim expressions. Runpod sets the claim mappings.
+
+## Troubleshooting
+
+- **Sign-in fails after you save settings**: Open `ISSUER_URL/.well-known/openid-configuration` in a browser. The page must load over HTTPS, and its `issuer` value must match the issuer URL you entered exactly.
+- **No groups in `kubectl auth whoami`**: Check that your identity provider includes the groups claim in the ID token, and add `--oidc-extra-scope=groups` if needed.
+- **Headlamp sign-in redirects to an error**: Check that the Headlamp redirect URI is in your identity provider app.
+
+{/* TODO: E-4018 notes the console doesn't show provisioner errors such as a bad issuer or failed discovery yet, so the troubleshooting entry for a bad issuer is the only guidance customers get. Update once the API validates oidc. */}
+
 ## Next steps
 
-- [Control access with allowlists](/kubernetes/ingress-egress) so a leaked token can't be used from an arbitrary IP address.
+- [Ingress, egress, and custom domains](/kubernetes/ingress-egress): Limit which IP addresses can reach the cluster, so a leaked token can't be used from anywhere.
 - [Kubernetes clusters overview](/kubernetes/overview)

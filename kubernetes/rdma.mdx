@@ -4,7 +4,7 @@ sidebarTitle: "RDMA"
 description: "Learn how to request RDMA devices in a Runpod Kubernetes cluster so NCCL runs over InfiniBand or RoCE between nodes."
 ---
 
-{/* DRAFT (DOCS-615). Blocked by E-4068 (RDMA device plugin) being merged and deployed. Source of truth: README.md section "RDMA" and examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Do not publish the measured GB10 numbers from the ticket. */}
+{/* DRAFT (DOCS-615). Source: E-4068 (RDMA device plugin, In Prod, so no longer blocked). Source of truth: README.md section "RDMA" and examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Don't publish the measured GB10 numbers from the ticket. */}
 
 This page shows how a workload on a Runpod Kubernetes cluster uses remote direct memory access (RDMA), so that NCCL communicates between nodes over InfiniBand or RoCE instead of TCP.
 
@@ -14,26 +14,28 @@ This page shows how a workload on a Runpod Kubernetes cluster uses remote direct
 - `kubectl` configured for the cluster.
 - A container image with NCCL, for example a PyTorch image.
 
-## Check whether RDMA is available
+## When RDMA is available
 
 Every new cluster includes an RDMA device plugin. Nodes on RDMA hosts advertise the resource `rdma/hca`, and nodes without RDMA advertise none. One unit of `rdma/hca` gives a Pod every RDMA device (`/dev/infiniband/uverbs*`) on its node.
 
-To list the RDMA resources available on each node, run:
+To list the RDMA resources on each node, run:
 
 ```bash
 kubectl get nodes -o custom-columns=NAME:.metadata.name,RDMA:.status.allocatable.rdma/hca
 ```
 
-A node with an empty value in the `RDMA` column doesn't support RDMA.
+A node with an empty value in the `RDMA` column doesn't support RDMA. Without RDMA, NCCL runs over TCP on the Pod network.
 
-## Request RDMA in a Pod spec
+{/* TODO: Clusters created before E-4068 shipped keep their old template and don't have the plugin (E-4068: "existing clusters keep their template"). Confirm how existing clusters get it and what to tell customers. */}
+
+## Pod spec
 
 To use RDMA, make two changes to your Pod spec:
 
 - Add `rdma/hca: 1` to `resources.limits`, next to `nvidia.com/gpu`.
 - Add the `IPC_LOCK` capability to `securityContext.capabilities.add`.
 
-Don't set `hostNetwork`. The Pod uses the regular Pod network for NCCL rank setup.
+Don't set `hostNetwork`. NCCL connects the ranks over the Pod network.
 
 ```yaml rdma-pod.yaml
 apiVersion: v1
@@ -58,17 +60,17 @@ spec:
 
 Replace `IMAGE` with your container image and set the GPU count to match your workload.
 
-## Configure NCCL
+## NCCL environment
 
-Set these environment variables in your containers:
+Runpod doesn't set NCCL environment variables in your Pods, so set them in your containers:
 
 - `NCCL_SOCKET_IFNAME=eth0`: NCCL connects the ranks over the Pod network.
 - `NCCL_IB_HCA`: Optional. Selects which host channel adapters (HCAs) NCCL uses. To see the available names, run `ls /sys/class/infiniband` in a Pod.
 - `NCCL_IB_GID_INDEX`: Required for RoCE only. The correct value depends on the host.
 
-{/* TODO: Confirm NCCL_IB_GID_INDEX wording and whether Runpod can document a default for RoCE hosts. */}
+{/* TODO: Confirm NCCL_IB_GID_INDEX guidance. E-4068 notes the host daemon sets NCCL_IB_GID_INDEX=7 in the node container but Pods don't inherit it, and on the GB10 test hosts the GID table only has indexes 0 to 3 (RoCEv2 IPv4 is 3). Ask Sander whether to document how to find the right index. */}
 
-## Verify that RDMA is in use
+## Verify
 
 Set `NCCL_DEBUG=INFO` and check the NCCL log:
 
@@ -77,7 +79,9 @@ Set `NCCL_DEBUG=INFO` and check the NCCL log:
 
 If you see `NET/Socket`, check that the Pod requests `rdma/hca`, that the node advertises it, and that `IPC_LOCK` is set.
 
-{/* TODO: Add the two-node all_reduce example, based on examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Needs the final image and command from the repo. */}
+## Example
+
+{/* TODO: Add the two-node all_reduce example, based on examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Needs the final image and command from the repo. Note from E-4068: on the GB10 test cluster, a 3-node job fails on a point-to-point mesh because NCCL assumes every HCA reaches every peer. This is specific to that test hardware, so don't document it unless it applies to customer hosts. */}
 
 ## Next steps
 
