@@ -1,0 +1,203 @@
+---
+title: "Control the Pod lifecycle"
+sidebarTitle: "Lifecycle controls"
+description: "Set a stop time and a restart policy on a Pod so it stops on its own, restarts after a crash, or ends when its job finishes."
+---
+
+{/* DRAFT for POD-735. Do not publish before the feature:podlifecycle fence is removed from the REST v2 spec. Items marked VERIFY conflict across Linear tickets or depend on unmerged work. */}
+
+By default, a Pod keeps running and billing until you stop it, and Runpod restarts its container every time the container exits. Two optional lifecycle controls change this:
+
+- **Stop time (`stopAt`)**: Runpod stops the Pod at a time you choose. You can push the time back while the Pod runs, so a Pod that loses its controller (an agent session that dies, a notebook tab that closes) stops on its own instead of billing for hours.
+- **Restart policy**: You decide whether Runpod restarts the container when it exits, how many times, and whether the Pod stops or terminates when restarts end. This lets a Pod finish when its job finishes.
+
+This page explains both controls, how they interact, and how to change them on a running Pod.
+
+## Requirements
+
+You need a [Runpod API key](/get-started/credentials) with the `pods:write` scope. The examples on this page use the REST API v2 and read your key from the `RUNPOD_API_KEY` environment variable.
+
+## Stop a Pod at a set time
+
+`stopAt` is an absolute timestamp in [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) format with a timezone offset, such as `2026-12-15T18:30:00Z`. The time must be in the future. The API rejects durations such as `2h`, timestamps without an offset, and times in the past.
+
+Runpod checks for due Pods about once a minute, so a Pod stops shortly after its `stopAt` time, usually within about 90 seconds. {/* VERIFY: reaper interval is an open question in the design doc. */} When the time passes, Runpod stops the Pod with the stop reason `TTL_EXPIRED`. Stopping releases the GPU and ends compute billing.
+
+<Warning>
+
+A stop wipes the container disk. Data in `/workspace` (volume disk) or on a [network volume](/storage/network-volumes) is kept, and you're still billed for volume disk storage while the Pod is stopped. When you resume the Pod, it might land on a different machine or get no GPU, so keep important data on a network volume.
+
+</Warning>
+
+### Set a stop time when you create a Pod
+
+Add `stopAt` to the request body when you create a Pod:
+
+```bash
+curl --request POST \
+  --url https://api.runpod.io/v2/pods \
+  --header "Authorization: Bearer $RUNPOD_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "my-pod",
+    "image": "runpod/pytorch:2.1.0-py3.10-cuda11.8.0-devel-ubuntu22.04",
+    "gpu": {"id": "NVIDIA GeForce RTX 4090", "count": 1},
+    "stopAt": "2026-12-15T18:30:00Z"
+  }'
+```
+
+To compute a timestamp two hours from now in a shell:
+
+```bash
+date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%SZ
+
+# If using macOS:
+date -u -v+2H +%Y-%m-%dT%H:%M:%SZ
+```
+
+### Extend, shorten, or clear the stop time
+
+Send a `PATCH` request with a new `stopAt` value to move the stop time. Send `null` to remove it. Changing `stopAt` doesn't restart the Pod.
+
+```bash
+curl --request PATCH \
+  --url "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID" \
+  --header "Authorization: Bearer $RUNPOD_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{"stopAt": null}'
+```
+
+To keep a Pod alive only while something is working with it, treat `stopAt` as a lease. Create the Pod with a `stopAt` time 60 minutes out. While the work runs, `PATCH` `stopAt` to the current time plus 60 minutes every 10 minutes. If the controller dies, the lease runs out and Runpod stops the Pod.
+
+### Set a stop time when you start a Pod
+
+`stopAt` applies to a single run of the Pod. Any stop clears it, so a resumed Pod has no `stopAt` unless you set one. To set one when you resume, pass it with the `start` action:
+
+```bash
+curl --request POST \
+  --url "https://api.runpod.io/v2/pods/$RUNPOD_POD_ID/action" \
+  --header "Authorization: Bearer $RUNPOD_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{"action": "start", "stopAt": "2026-12-15T18:30:00Z"}'
+```
+
+Sending `stopAt` with any other action returns `400`.
+
+### Stop time rules
+
+- Any stop clears `stopAt`. This includes a stop you request, a low-balance stop, and a stop from the restart policy.
+- A `restart` action keeps `stopAt`. {/* VERIFY: behavior when the saved time has already passed is undecided in POD-487. */}
+- Setting `stopAt` on a stopped Pod returns `409`. Resume the Pod with `stopAt` instead.
+- Locked Pods are never stopped by `stopAt`, and you can't set `stopAt` on a locked Pod.
+- Instant Cluster Pods don't support `stopAt`. Manage them through the cluster.
+
+## Control restarts with a restart policy
+
+When a container exits on its own, the restart policy decides what happens next. Runpod reads the policy from the Pod each time the container exits, so you can change it on a running Pod.
+
+| Policy | Container exits with code 0 | Container exits with any other code |
+| --- | --- | --- |
+| `ALWAYS` (default) | Restart. | Restart. |
+| `ON_FAILURE` | Stop the Pod. | Restart. |
+| `NEVER` | Stop the Pod. | Stop the Pod. |
+
+`ALWAYS` matches how Pods behave without a policy, so existing Pods don't change.
+
+### Limit the number of restarts
+
+`maxRestarts` caps how many times Runpod restarts the container. It must be 1 or higher. Without it, restarts are unlimited. {/* VERIFY: POD-708 (Done) allows maxRestarts with ALWAYS and ON_FAILURE; POD-487 still says 400 without ON_FAILURE. Confirm the rule for NEVER too. */} With `ON_FAILURE`, only failed exits count toward the cap. With `ALWAYS`, every exit counts, including clean exits.
+
+Once the cap is used up and the container exits again, the Pod stops.
+
+### Terminate instead of stop
+
+By default, a Pod that ends its restarts is stopped. Set `terminateOnExit` to `true` to terminate it instead. This works like the `--rm` option in Docker. It applies whenever the container exits and won't be restarted: any exit with `NEVER`, a clean exit or an exhausted cap with `ON_FAILURE`, and an exhausted cap with `ALWAYS`.
+
+<Danger>
+
+Terminating a Pod permanently deletes everything that isn't on a [network volume](/storage/network-volumes), including the container disk. Use `terminateOnExit` only when the Pod writes its results to a network volume or sends them somewhere else.
+
+</Danger>
+
+Both a stop and a terminate from the restart policy record the stop reason `ON_EXIT`.
+
+### Example: stop the Pod when a job finishes
+
+This request runs a training script as the container's main process. The container never restarts, so the Pod stops when the script ends, whether it succeeds or fails.
+
+```bash
+curl --request POST \
+  --url https://api.runpod.io/v2/pods \
+  --header "Authorization: Bearer $RUNPOD_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "fine-tune",
+    "image": "YOUR_TRAINING_IMAGE",
+    "args": "python train.py",
+    "gpu": {"id": "NVIDIA GeForce RTX 4090", "count": 1},
+    "restartPolicy": "NEVER"
+  }'
+```
+
+To retry a failed job up to three times and stop on success, use `"restartPolicy": "ON_FAILURE"` with `"maxRestarts": 3`.
+
+<Warning>
+
+The restart policy reacts to the container's main process (PID 1) exiting. On most templates, PID 1 is a start script that keeps the container alive. A script you run through SSH or a terminal, or a command you run with `exec`, doesn't exit the container when it finishes. To end the Pod when your job ends, set your job as the container's command with `args`, or use a template whose start script runs your command as the main process.
+
+</Warning>
+
+## Check why a container exited
+
+Each Pod reports three read-only fields.
+
+| Field | Description |
+| --- | --- |
+| `restartCount` | Restarts made under the restart policy since the container was last started, restarted, or reset. Each new container gets a new restart budget. |
+| `lastExitCode` | The exit code from the most recent container exit that the restart policy handled. It keeps its value after you resume the Pod. |
+| `lastExitSignal` | The signal that ended the container, if any. It keeps its value after you resume the Pod. |
+
+{/* VERIFY: POD-487 describes flat fields; POD-724 and POD-729 refer to restarts.count and restarts.lastExitCode. Confirm the final REST v2 response shape before publishing, and update the examples. */}
+
+Common exit codes include `0` for a clean exit, `137` when the container was killed (an out-of-memory kill is a common cause), and `143` when the container received a SIGTERM.
+
+Stops that you request, `stopAt` stops, and stops by the platform don't apply the restart policy, and they don't count as restarts. For the exit codes of those events, see the Pod's system logs.
+
+The Pod's system logs show each container exit as a line such as `container exited with code 137`, followed by a line that says what the restart policy did. {/* VERIFY: POD-729 is in code review. */} System logs are kept in the host's memory for 24 hours after the last line. They clear if the host daemon restarts, and a Pod that moves to another machine starts with an empty log.
+
+## Change lifecycle settings on a running Pod
+
+Send a `PATCH` request to `/v2/pods/{id}` to change `stopAt`, `restartPolicy`, `maxRestarts`, or `terminateOnExit`. A request that contains only lifecycle fields doesn't restart the Pod or reset its container. Runpod applies the new policy the next time the container exits.
+
+- A field you leave out stays unchanged.
+- A field set to `null` returns to its default: no stop time, `ALWAYS`, unlimited restarts, and `false`.
+- `restartPolicy` and `maxRestarts` change together. If you set `restartPolicy` without `maxRestarts`, the cap is removed.
+- Sending a read-only field (`restartCount`, `lastExitCode`, or `lastExitSignal`) returns `400`.
+
+<Note>
+
+Editing other settings, such as the image or environment variables, [resets a running Pod](/pods/manage-pods#update-a-pod). A `PATCH` that mixes lifecycle fields with those settings resets the Pod, and the restart count returns to 0. {/* VERIFY: order of operations for mixed PATCH requests is undecided in POD-487. */}
+
+</Note>
+
+## Use lifecycle controls in the console
+
+The Pod create and Pod detail pages in the [Runpod console](https://www.console.runpod.io/pods) include a **Lifecycle** card. For a Pod with a stop time, the card shows a countdown to the automatic stop. You can set and edit the restart policy and the terminate setting, and the card shows the exit code of a Pod that has exited. {/* VERIFY: card layout and labels against the shipped UI (CON-2122, UXUI-25). */}
+
+## Troubleshooting
+
+| Issue | Solution |
+| --- | --- |
+| **A Pod stopped and you didn't stop it** | Check the Pod's stop reason. `TTL_EXPIRED` means its `stopAt` time passed. `ON_EXIT` means its container exited and the restart policy ended the restarts. Resume the Pod and set a later `stopAt`, or clear it. |
+| **The Pod keeps running after your script finishes** | Your script isn't the container's main process. See the warning in [Example: stop the Pod when a job finishes](#example-stop-the-pod-when-a-job-finishes). |
+| **`PATCH` with `stopAt` returns `409`** | The Pod is stopped. Resume it with the `start` action and include `stopAt`. |
+| **`400` when you set `maxRestarts`** | The value must be 1 or higher, and the restart policy must allow a cap. Send `restartPolicy` and `maxRestarts` in the same request. |
+| **A Pod restarted fewer times than `maxRestarts`** | Only restarts that Runpod makes under the policy count. A restart, reset, or resume you request sets the count back to 0. |
+
+## Next steps
+
+- [Manage Pods](/pods/manage-pods): Stop, start, restart, and terminate Pods.
+- [Network volumes](/storage/network-volumes): Keep data across stops and terminations.
+- [Create a Pod](/api-reference-v2/pods/create-a-pod): See every request field.
+- [Update a Pod](/api-reference-v2/pods/update-a-pod): See every editable field.
+- [Trigger a Pod state transition](/api-reference-v2/pods/trigger-a-pod-state-transition): Start, stop, restart, and terminate through the API.
