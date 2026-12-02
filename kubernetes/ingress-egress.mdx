@@ -1,0 +1,165 @@
+---
+title: "Ingress, egress, and custom domains"
+sidebarTitle: "Ingress and egress"
+description: "Learn how traffic reaches workloads in a Runpod Kubernetes cluster, how allowlists work, and how to add a custom domain."
+---
+
+{/* DRAFT (DOCS-617). Source: main-ui console/src/features/Clusters/KubernetesCluster/constants.ts and api.ts, plus the ticket outline. Egress is an open question. */}
+
+This page explains how traffic reaches the workloads in a Runpod Kubernetes cluster and how it leaves the cluster. It covers the endpoints each cluster exposes, the two allowlists, custom domains, and a worked example that takes a workload from deployment to a public hostname.
+
+## Requirements
+
+- A Runpod Kubernetes cluster with **apps** turned on.
+- `kubectl` configured for the cluster.
+- For the custom domain section, a domain you control and access to its DNS records.
+
+## Cluster endpoints
+
+In the following endpoints, replace `CLUSTER_ID` with your cluster ID.
+
+| Endpoint | Address | Notes |
+| --- | --- | --- |
+| API server | `https://CLUSTER_ID.k8s.runpod.net:6443` | Used by `kubectl`. |
+| Dashboard | `https://headlamp.app.CLUSTER_ID.k8s.runpod.net` | Headlamp dashboard. This name is reserved. |
+| Apps | `NAME.app.CLUSTER_ID.k8s.runpod.net` | `NAME` comes from the host in your Ingress or HTTPRoute rules. |
+
+The cluster serves Ingresses over HTTP with traefik, and the Runpod edge terminates TLS. Your workloads don't need to handle certificates.
+
+## Ingress allowlist and Kubernetes allowlist
+
+Each cluster has two allowlists of IP addresses and CIDR ranges:
+
+- **Kubernetes allowlist**: Controls access to the API server (`kubectl`) and the dashboard.
+- **Ingress allowlist**: Controls access to the apps you expose.
+
+An empty list admits nobody. The list `0.0.0.0/0` admits everyone.
+
+### Choose an allowlist setting
+
+A narrow ingress allowlist keeps your workloads private, but it blocks public users and custom domains. An open ingress allowlist (`0.0.0.0/0`) makes your apps reachable by anyone, so the workload must handle authentication itself.
+
+Keep the Kubernetes allowlist narrow. With OIDC or user tokens, a leaked token still needs an allowed IP address to be used.
+
+<Note>
+
+The Runpod console reads Pod logs through the dashboard, so the IP address of your browser must be in the Kubernetes allowlist to view logs in the console.
+
+</Note>
+
+## Egress
+
+{/* TODO (blocked, open question in DOCS-617): Describe how Pods reach the internet and which source IP addresses a remote service sees, so customers can allowlist the cluster on their side. Confirm with Sander van de Graaf / Francois Serman whether source IPs are stable. Context from #project-k8s (Nov 20): built-in egress is routed through AWS over WireGuard, which limits bandwidth and incurs AWS egress cost; customers can run a Cloudflare tunnel inside the cluster for public endpoints. Confirm what is customer-facing before writing anything here. */}
+
+## Custom domains
+
+You can serve a workload from your own domain instead of the default `app.CLUSTER_ID.k8s.runpod.net` name.
+
+<Warning>
+
+Custom domains require the ingress allowlist to contain `0.0.0.0/0`. The edge obtains the certificate on the first request, so a restricted allowlist prevents the certificate from being issued.
+
+</Warning>
+
+To add a custom domain:
+
+1. Create a CNAME record that points your domain to `ingress.app.CLUSTER_ID.k8s.runpod.net`. Any name under the apps domain also works, but this one is the documented target.
+2. Add your domain as a host in an Ingress or HTTPRoute in the cluster.
+3. Make sure the ingress allowlist contains `0.0.0.0/0`.
+4. Open your domain over HTTPS. The edge gets a certificate on the first request if the cluster routes the name. The first request can be slow.
+
+## Example: expose a workload
+
+This example deploys a workload, exposes it on the default apps hostname, and then adds a custom domain.
+
+<Steps>
+  <Step title="Create a cluster with apps on">
+    Create a Kubernetes cluster in the [Runpod console](https://console.runpod.io) and turn on **apps**.
+  </Step>
+
+  <Step title="Deploy a workload">
+    Create a Deployment and a Service. This example uses an NGINX container.
+
+    ```yaml demo.yaml
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: demo
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: demo
+      template:
+        metadata:
+          labels:
+            app: demo
+        spec:
+          containers:
+            - name: web
+              image: nginx:stable
+              ports:
+                - containerPort: 80
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: demo
+    spec:
+      selector:
+        app: demo
+      ports:
+        - port: 80
+          targetPort: 80
+    ```
+
+    ```bash
+    kubectl apply -f demo.yaml
+    ```
+  </Step>
+
+  <Step title="Add an Ingress">
+    Create an Ingress with the host `demo.app.CLUSTER_ID.k8s.runpod.net`, then open that address in your browser.
+
+    ```yaml ingress.yaml
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: demo
+    spec:
+      rules:
+        - host: demo.app.CLUSTER_ID.k8s.runpod.net
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: demo
+                    port:
+                      number: 80
+    ```
+
+    ```bash
+    kubectl apply -f ingress.yaml
+    ```
+
+    {/* TODO: Confirm whether ingressClassName must be set (traefik) or a default class exists. */}
+  </Step>
+
+  <Step title="Add a custom domain">
+    Create the CNAME record for your domain, add your domain as a second host in the same Ingress, and open it over HTTPS. See [Custom domains](#custom-domains) for the requirements.
+  </Step>
+</Steps>
+
+{/* TODO: Add the HTTPRoute (Gateway API) form of the Ingress above. Need the Gateway name/namespace and parentRefs to use. */}
+
+## Troubleshooting
+
+- **403 error or no connection**: The IP address of the caller isn't in the allowlist. Add it to the Kubernetes allowlist (for `kubectl` and the dashboard) or the ingress allowlist (for apps).
+- **No certificate on a custom domain**: Check that the CNAME record exists, that the host is in your Ingress or HTTPRoute, and that the ingress allowlist is `0.0.0.0/0`.
+
+## Next steps
+
+- [Set up OIDC and SSO](/kubernetes/oidc-sso) to control who can sign in to the cluster.
+- [Use RDMA](/kubernetes/rdma) for multi-node GPU workloads.
