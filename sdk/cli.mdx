@@ -70,12 +70,34 @@ App lifecycle commands live under `rp flash`. All other commands live at the roo
 Authenticate with Runpod and save your credentials to `~/.runpod/config.toml`:
 
 ```bash
-rp login                       # Approve access in your browser
+rp login                       # Approve in your browser, then paste the key
 rp login --api-key API_KEY     # Store a key directly
 rp login --profile staging     # Save credentials to a named profile
 ```
 
+Without `--api-key` or `--agent`, `rp login` opens the Runpod console so you can approve the login request. After you approve, the console shows a new API key. Copy it and paste it at the prompt in your terminal. The input is hidden, and the CLI verifies the key before saving it. If the key is empty or rejected, you can try again up to three times before you need to run `rp login` again.
+
+Browser login needs an interactive terminal to read the pasted key. In CI pipelines or scripts, set the `RUNPOD_API_KEY` environment variable or run `rp login --api-key API_KEY` instead. When an AI coding agent runs the login for you, use [agent login](#log-in-with-an-emailed-code).
+
 Use `--profile PROFILE_NAME` with either login method to update only that profile. The default profile is `default`. To print the approval URL instead of opening a browser, add `--no-open`.
+
+### Log in with an emailed code
+
+When an AI coding agent or a script runs `rp login` for you, it can't approve access in a browser or answer an interactive prompt. Agent login replaces both with a verification code sent to your email, split across two commands. First, request the code:
+
+```bash
+rp login --agent --email EMAIL_ADDRESS
+```
+
+The command sends a six-digit code to that address and exits, printing the command that completes the login. Once you have the code, run:
+
+```bash
+rp login --agent --code CODE
+```
+
+This exchanges the code for an API key and saves it to `~/.runpod/config.toml`. Until then, the pending login is stored in `~/.runpod` with owner-only permissions, and it's deleted after your credentials are saved. Pass the same `--profile` to both commands because each profile keeps its own pending login.
+
+If the code is rejected, run the second command again with the correct code. If the CLI reports that the login attempt expired or is no longer valid, request a new code with `--email`. Treat the code as a secret: command arguments can appear in shell history and process listings.
 
 ## rp flash init
 
@@ -124,7 +146,7 @@ This packages and deploys every app found in the current directory. To deploy an
 | --- | --- |
 | `--env`, `-e` | Deploy to a specific environment. Defaults to the app's environment, which is `default` unless set in code. |
 | `--exclude PACKAGES` | Leave a comma-separated list of packages out of the artifact, for example `--exclude scipy,pandas`. They must then come from the worker image. |
-| `--python-version VERSION` | The worker Python version used to pick dependency wheels, from 3.10 to 3.14. Defaults to the Python running the CLI. |
+| `--python-version VERSION` | The worker Python version used to pick dependency wheels, from 3.11 to 3.14. Defaults to the Python running the CLI. |
 | `--build-only` | Build the artifact without deploying it, and write `APP_NAME-artifact.tar.gz` to the current directory. This replaces `flash build`. |
 
 To learn what goes into the artifact, including ignore rules and the size limit, see [Deploy an app](/sdk/apps/deploy).
@@ -216,6 +238,18 @@ rp ssh POD_ID    # Open a terminal on a Pod
 ```
 
 `rp ssh add` generates a new key if you don't pass one. To use an existing key, pass `--key` or `--key-file`. Keys are stored in `~/.runpod/ssh/`.
+
+### Pod host keys
+
+The first time `rp ssh POD_ID`, `rp pod connect`, or `rp pod sync` connects to a Pod, the CLI saves the Pod's SSH host key in `~/.runpod/known_hosts`. Later connections to the same address must offer the same key, which protects you from a server impersonating the Pod. If the key changes, the CLI refuses to connect and reports that the host key doesn't match.
+
+A Pod's host key can change after you stop and start it or update it. If you expect the change, remove the saved key for the address that the error names, then reconnect to save the new key:
+
+```bash
+ssh-keygen -R "[POD_IP]:SSH_PORT" -f ~/.runpod/known_hosts
+```
+
+If the Pod didn't restart or change, someone may be intercepting the connection. Check before you remove the key. The CLI doesn't read or change your own `~/.ssh/known_hosts`.
 
 ## rp pod
 
