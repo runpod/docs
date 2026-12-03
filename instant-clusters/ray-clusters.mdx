@@ -35,7 +35,7 @@ The supported image is published as pinned, versioned tags of [`runpod/ray-clust
 
 {/* TODO(DOCS-609): Taylor to confirm final tag naming and template name for alpha (known tag: runpod/ray-cluster:1.1.2-cu1281-torch2130-ubuntu2404). */}
 
-When you create a Ray Cluster, the console selects the Ray Cluster template automatically. It uses the supported image and exposes the right ports on the head node. If you change the template's ports, Runpod can't guarantee that the cluster works. Use the template as is unless you need dependencies that are slow to install for every job. See [build a custom image](#build-a-custom-image).
+When you create a Ray Cluster, use the **Ray Cluster** template. The console lists Ray-compatible templates first, with a **Ray compatible** badge. The template uses the supported image and exposes the right ports on the head node. If you change the template's ports, Runpod can't guarantee that the cluster works. Use the template as is unless you need dependencies that are slow to install for every job. See [build a custom image](#build-a-custom-image).
 
 ## Serve a model with the inference variant
 
@@ -113,8 +113,9 @@ Set these variables in the environment variables of the template you use for the
 | Variable | Default | Description |
 | --- | --- | --- |
 | `RAY_START_EXTRA_ARGS` | None | Extra arguments for `ray start` on every node, such as `--resources` or `--object-store-memory`. Can't include `--dashboard-port` or `--metrics-export-port`. |
-| `JUPYTER_PASSWORD` | Set by Runpod | Token for JupyterLab on the head node. Also the default token for the Ray dashboard and Grafana. |
-| `RAY_DASHBOARD_PASSWORD` | Value of `JUPYTER_PASSWORD` | Token for signing in to the Ray dashboard. |
+| `JUPYTER_PASSWORD` | Set by Runpod | Token for JupyterLab on the head node. Also the default Ray token and Grafana token. |
+| `RAY_AUTH_TOKEN` | Value of `RAY_DASHBOARD_PASSWORD`, or `JUPYTER_PASSWORD` if that's unset | The Ray token. Ray uses it for token authentication on every node, and you use it to sign in to the Ray dashboard. Every node must use the same value. |
+| `RAY_DASHBOARD_PASSWORD` | Value of `JUPYTER_PASSWORD` | Used as the Ray token when `RAY_AUTH_TOKEN` is unset. |
 | `GRAFANA_PASSWORD` | Value of `JUPYTER_PASSWORD` | Token for the Grafana instance on the head node. |
 | `RAY_CLUSTER_METRICS` | `1` | Set to `0` to turn off the Prometheus and Grafana metrics stack on the head node. |
 
@@ -147,6 +148,8 @@ Ports `8265` and `20217` are fixed. If you set `RAY_DASHBOARD_PORT` or `RAY_METR
 
 The Ray dashboard runs on the head node behind a token-protected proxy on port `8266`. Ray's own dashboard port (`8265`) is never exposed, because it allows anyone who can reach it to submit jobs to your cluster.
 
+Ray always runs with token authentication, and you can't turn it off. Runpod refuses to create a Pod that sets `RAY_AUTH_MODE` to anything other than `token`.
+
 To open the dashboard:
 
 <Steps>
@@ -169,7 +172,7 @@ To open the dashboard from a URL instead, append your token as a query parameter
 https://HEAD_POD_ID-8266.proxy.runpod.net/?token=RAY_DASHBOARD_PASSWORD
 ```
 
-The token is the value of `RAY_DASHBOARD_PASSWORD`, or `JUPYTER_PASSWORD` if `RAY_DASHBOARD_PASSWORD` is unset. Requests without a valid token receive a `403` response.
+The token is the Ray token: `RAY_AUTH_TOKEN` if you set it, otherwise `RAY_DASHBOARD_PASSWORD`, otherwise `JUPYTER_PASSWORD`. Requests without a valid token receive a `403` response.
 
 ## View cluster metrics
 
@@ -240,9 +243,9 @@ fi
 exec /start.sh
 ```
 
-After you push the image, create a [template](/pods/templates/manage-templates) that uses it, then select that template when you create a Ray Cluster.
+After you push the image, create a [template](/pods/templates/manage-templates) that uses it, then select that template when you create a Ray Cluster. Any template whose image is built from the supported image can create a Ray Cluster. The console lists templates marked as Ray compatible first, with a **Ray compatible** badge.
 
-{/* TODO(DOCS-609): confirm how a customer template is marked Ray-capable in the console (STO-992 rayClusterCapable owner opt-in) and add the exact step here. */}
+{/* TODO(DOCS-609): add how customers mark their own template as Ray compatible once the "Ray cluster compatible" checkbox ships on the template form (STO-992). Until then it's only settable through the GraphQL saveTemplate mutation (rayClusterCapable). */}
 
 ## Limitations
 
@@ -277,7 +280,7 @@ The output lists each node that has joined. If a node is missing, check that Pod
 
 ### Dashboard returns `403`
 
-The request has no token or the wrong token. Open the dashboard from the console, or add `?token=` with your `RAY_DASHBOARD_PASSWORD` (or `JUPYTER_PASSWORD`) value.
+The request has no token or the wrong token. Open the dashboard from the console, or add `?token=` with your Ray token. See [open the Ray dashboard](#open-the-ray-dashboard) for which value that is.
 
 ## Next steps
 

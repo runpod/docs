@@ -50,7 +50,7 @@ vLLM listens only on the head node's loopback interface, so it's never reachable
 2. Select **Ray** as the cluster type.
 3. Name your cluster, set **Pod Count** to **2**, and select **8x H100 SXM** as the GPU configuration for each Pod.
 4. Optionally, select a [network volume](/storage/network-volumes) to share data across nodes.
-5. Select the **Ray Inference** template. It uses the inference image and exposes the API on port `4000` alongside the usual Ray Cluster ports.
+5. Select the **Ray Inference** template. The console lists Ray-compatible templates first, with a **Ray compatible** badge. This template uses the inference image and exposes the API on port `4000` alongside the usual Ray Cluster ports.
 6. Click **Edit Template** and add the following environment variables:
 
    | Variable | Value |
@@ -58,10 +58,10 @@ vLLM listens only on the head node's loopback interface, so it's never reachable
    | `MODEL_REPO` | `Qwen/Qwen3-235B-A22B-Instruct-2507` |
    | `MAX_MODEL_LENGTH` | `131072` |
    | `VLLM_EXTRA_ARGS` | `--enable-auto-tool-choice --tool-call-parser hermes` |
-   | `LITELLM_MASTER_KEY` | A secret of your choice, used as the API key. |
+   | `LITELLM_MASTER_KEY` | A new random key of at least 16 characters, such as the output of `openssl rand -hex 32`. Required. |
    | `HF_TOKEN` | Your Hugging Face token, if the model is gated. |
 
-   `VLLM_EXTRA_ARGS` turns on tool calling, which coding agents need. See [inference environment variables](#inference-environment-variables) for every option, and [the inference variant](/instant-clusters/ray-clusters#serve-a-model-with-the-inference-variant) for an overview.
+   `LITELLM_MASTER_KEY` is the API key you give to API clients. Don't reuse the head node's Jupyter password or Ray token, because the head node refuses a key that matches another password on the Pod. `VLLM_EXTRA_ARGS` turns on tool calling, which coding agents need. See [inference environment variables](#inference-environment-variables) for every option, and [the inference variant](/instant-clusters/ray-clusters#serve-a-model-with-the-inference-variant) for an overview.
 
 7. Click **Deploy Cluster**.
 
@@ -86,7 +86,7 @@ Until port `4000` is ready, nothing listens on it, and requests to it return a `
 
 ## Step 3: Send a request
 
-The head node exposes the LiteLLM API through the Runpod proxy on port `4000`. Every request needs your `LITELLM_MASTER_KEY` as a bearer token. If you didn't set `LITELLM_MASTER_KEY`, the key is the head Pod's `JUPYTER_PASSWORD`.
+The head node exposes the LiteLLM API through the Runpod proxy on port `4000`. Every request needs your `LITELLM_MASTER_KEY` as a bearer token. This is the only key to give API clients. Never share the head node's Jupyter password or Ray token, because they can run code on every node in the cluster.
 
 1. List the models served by the cluster:
 
@@ -231,7 +231,7 @@ Set these variables in the template you use for the cluster, in addition to the 
 | --- | --- | --- |
 | `MODEL_REPO` | None | Hugging Face model to serve, such as `Qwen/Qwen3-235B-A22B-Instruct-2507`. Also the model name clients send. If unset, the head node skips vLLM and stays up for interactive use. |
 | `HF_TOKEN` | None | Hugging Face token for gated or private models. |
-| `LITELLM_MASTER_KEY` | Value of `JUPYTER_PASSWORD` | API key required on every route on port `4000`, except LiteLLM's health checks (`/health/liveliness` and `/health/readiness`). Set to `none` to turn off authentication. Publicly known defaults such as `sk-1234` aren't accepted. |
+| `LITELLM_MASTER_KEY` | None (required) | API key required on every route on port `4000`, except LiteLLM's health checks (`/health/liveliness` and `/health/readiness`). Must be at least 16 characters and different from the Ray token, `JUPYTER_PASSWORD`, `RAY_DASHBOARD_PASSWORD`, and `GRAFANA_PASSWORD`. Set to `none` to turn off authentication. Publicly known defaults such as `sk-1234` aren't accepted. |
 | `MAX_MODEL_LENGTH` | vLLM's default | Maximum context length, passed to vLLM as `--max-model-len`. |
 | `VLLM_EXTRA_ARGS` | None | Extra arguments for `vllm serve`, such as tool calling flags. Added after the default parallelism settings, so it can override them. Can't include `--api-key`. |
 
@@ -247,14 +247,14 @@ The model is still loading, or vLLM or LiteLLM didn't start. Check the head Pod'
 
 ### Requests return `401` or `400` with `No connected db.`
 
-The request has no API key or the wrong one. Send `Authorization: Bearer` with your `LITELLM_MASTER_KEY`, or the head Pod's `JUPYTER_PASSWORD` if you didn't set one.
+The request has no API key or the wrong one. Send `Authorization: Bearer` with your `LITELLM_MASTER_KEY`.
 
 ### vLLM doesn't start
 
 The head node's log says why. Common causes:
 
 - `MODEL_REPO` isn't set.
-- Neither `LITELLM_MASTER_KEY` nor `JUPYTER_PASSWORD` is set.
+- `LITELLM_MASTER_KEY` isn't set, is shorter than 16 characters, or matches the Ray token or another password on the Pod.
 - `VLLM_EXTRA_ARGS` includes `--api-key`. Remove it, because LiteLLM checks the key instead.
 - The nodes have different numbers of GPUs, so vLLM can't split the model into even pipeline stages.
 
