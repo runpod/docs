@@ -28,12 +28,28 @@ To deploy a different directory, pass it as an argument: `rp flash deploy path/t
 Each build artifact contains:
 
 - **Your project's source files**, filtered by the [ignore rules](#ignore-rules).
-- **Your dependencies**, collected from the project's `requirements.txt` and every resource's `dependencies` list, and installed for Linux x86_64 workers.
+- **Your dependencies**, collected from the project's `requirements.txt`, the [`[project].dependencies` list in its `pyproject.toml`](#dependencies-in-pyprojecttoml), and every resource's `dependencies` list, and installed for Linux x86_64 workers.
 - **A manifest** describing every resource and its configuration.
 
 You don't build container images. Resources run on Runpod's runtime images, which unpack the artifact and run your code.
 
 On the built-in GPU images, `torch`, `torchvision`, `torchaudio`, and `triton` are already installed, so they're left out of the artifact automatically. If you use a custom `image`, every dependency is included unless you exclude it.
+
+### Dependencies in pyproject.toml
+
+If you manage your project with a tool such as uv or Poetry, you don't need a separate `requirements.txt`. When the directory you deploy contains a `pyproject.toml`, the build installs the packages in its `[project].dependencies` list. It reads only that file, not a `pyproject.toml` in a parent directory or subdirectory, and the `[project].name` doesn't have to match your app's name. Optional dependencies, dependency groups, and `[build-system]` requirements aren't installed.
+
+The build skips any `runpod` entry in this list, such as the one `uv add runpod` writes, so it doesn't change which `runpod` version your workers run. If `[project].dynamic` includes `dependencies`, the build warns that it doesn't evaluate dynamic dependencies and installs nothing from `pyproject.toml`. List the packages statically in `[project].dependencies` or in `requirements.txt` instead.
+
+The build installs these packages by name from the default package index, so it can't apply package sources configured for uv or Poetry. Before installing anything, it fails with an error that names the setting if a dependency relies on:
+
+- A per-package source in `[tool.uv.sources]`, such as a workspace member, local path, Git repository, or named index.
+- A `[tool.poetry.dependencies]` entry with a `source`, `path`, `git`, or `url` key.
+- A global index setting, such as a `[[tool.uv.index]]` or `[[tool.poetry.source]]` entry that isn't marked explicit, or `index-url`, `extra-index-url`, or `find-links` under `[tool.uv]`.
+
+To fix the error, replace the dependency with a [PEP 508](https://peps.python.org/pep-0508/) direct reference, such as `my-package @ https://example.com/my_package-1.0-py3-none-any.whl`, and remove any per-package source for it. A direct reference avoids the global index check, but not a per-package source. Excluding the package with `--exclude` doesn't skip this check. In apps where every resource uses a built-in GPU image, packages the image provides, such as `torch`, are exempt.
+
+The build also fails before installing anything if it can't parse `pyproject.toml` or a dependency entry isn't a valid requirement. The error names the file and the entry.
 
 ### Size limit
 
