@@ -1,13 +1,13 @@
 ---
 title: "rp CLI reference"
 sidebarTitle: "CLI reference"
-description: "Reference for the rp CLI: authenticate, deploy apps, manage Pods, endpoints, volumes, and templates, browse compute, and inspect your account."
+description: "Reference for the rp CLI that ships with the runpod Python package: log in, scaffold apps, run live dev sessions, deploy, and manage SSH keys and Pods."
 ---
 
-The `rp` CLI is installed with the `runpod` Python package. Use it to authenticate, develop and deploy apps, manage compute and storage, and inspect your account. The same CLI is also available under the name `runpod`, so `rp flash deploy` and `runpod flash deploy` are equivalent.
+The `rp` CLI is installed with the `runpod` Python package. Use it to authenticate, develop and deploy apps, and work with Pods and SSH keys. The same CLI is also available under the name `runpod`, so `rp flash deploy` and `runpod flash deploy` are equivalent.
 
 <Note>
-  The standalone [`runpodctl`](/runpodctl/overview) binary remains available with its own commands. Croc-based `runpodctl send` and `runpodctl receive` file transfers are available only in that standalone binary. Use `rp volume upload` and `rp volume download` for network volume transfers.
+  The `rp` CLI is separate from [`runpodctl`](/runpodctl/overview), which is a standalone binary with a different set of commands.
 </Note>
 
 ## Command summary
@@ -39,24 +39,11 @@ rp ssh POD_ID
 
 # Pods
 rp pod list
-rp pod create my-pod --gpu 4090 --image runpod/pytorch:latest
+rp pod create
 rp pod connect POD_ID
-
-# endpoints and storage
-rp endpoint list
-rp volume list
-
-# templates and compute discovery
-rp template list
-rp catalog
-rp datacenter list
-
-# account and shell completion
-rp user
-rp completion zsh
 ```
 
-App lifecycle commands live under `rp flash`. The other command groups live at the root. Run `rp --help` or `rp COMMAND --help` for details on any command. Commands that accept `--json` print JSON for scripts and agents.
+App lifecycle commands live under `rp flash`. Login, secrets, registries, logs, updates, SSH, and Pod commands live at the root. Run `rp --help` or `rp COMMAND --help` for details on any command.
 
 ## rp login
 
@@ -238,207 +225,8 @@ Work with Pods:
 
 ```bash
 rp pod list
-rp pod create my-pod --gpu 4090 --image runpod/pytorch:latest
+rp pod create
 rp pod connect POD_ID    # Same as rp ssh POD_ID
-```
-
-Inspect and manage a Pod's lifecycle with its ID:
-
-```bash
-rp pod get POD_ID --json
-rp pod create my-pod --gpu 4090 --image runpod/pytorch:latest --ssh --wait
-rp pod update POD_ID --name training-pod
-rp pod stop POD_ID
-rp pod start POD_ID --wait
-rp pod restart POD_ID --wait
-rp pod logs POD_ID --follow
-rp pod sync SOURCE_POD_ID DEST_POD_ID
-rp pod terminate POD_ID
-```
-
-`rp pod create` requires `--gpu` or `--cpu` and `--image` or `--template`. It prompts for a Pod name if you omit one in an interactive terminal. Use `--cpu` and `--vcpu` for CPU Pods, `--template TEMPLATE_ID` for a saved template, and `--volume VOLUME_ID` for a network or global volume.
-
-`rp pod sync` copies data between Pods over SSH, using `/workspace` on both Pods by default. Stopping a Pod keeps its volume. `rp pod delete` is an alias for `rp pod terminate`, which permanently terminates the Pod and prompts for confirmation. Add `--yes` to skip that prompt.
-
-## rp endpoint
-
-Create and manage queue-based or load-balancing Serverless endpoints:
-
-```bash
-rp endpoint list --json
-rp endpoint get ENDPOINT_ID
-rp endpoint create --name my-endpoint --type queue --template TEMPLATE_ID --gpu 4090
-rp endpoint update ENDPOINT_ID --max-workers 3
-rp endpoint edit ENDPOINT_ID
-rp endpoint scale ENDPOINT_ID --min-workers 0 --max-workers 3
-rp endpoint workers ENDPOINT_ID --watch
-rp endpoint releases ENDPOINT_ID
-rp endpoint logs ENDPOINT_ID --follow
-rp endpoint delete ENDPOINT_ID
-```
-
-Creation requires `--name`, `--type queue|load-balancer`, and container settings from `--image` or `--template`. Choose GPU compute with `--gpu` or CPU compute with `--cpu`. Use `--data-center` or `--region` for placement, and `--volume` to mount a network or global volume.
-
-`rp endpoint edit` opens the mutable configuration as JSON in `$EDITOR`, validates it, and asks you to confirm the patch. To apply a JSON document, use `--file config.json`. It follows worker rollouts unless you pass `--no-follow`.
-
-### Send requests and manage jobs
-
-Send JSON to a queue endpoint from a file or inline:
-
-```bash
-rp endpoint run ENDPOINT_ID --input request.json
-rp endpoint run ENDPOINT_ID --data '{"prompt":"hello"}'
-rp endpoint run ENDPOINT_ID --input request.json --async
-rp endpoint run ENDPOINT_ID --input - --stream
-```
-
-The command waits for the job and prints its output by default. Use `--async` to submit and return the job ID, or `--stream` to print streamed output. A queue request body without an `input` key is wrapped in one. Use `--json` for structured output.
-
-Inspect and control a submitted queue job:
-
-```bash
-rp endpoint job get ENDPOINT_ID JOB_ID
-rp endpoint job wait ENDPOINT_ID JOB_ID --timeout 300
-rp endpoint job stream ENDPOINT_ID JOB_ID
-rp endpoint job cancel ENDPOINT_ID JOB_ID
-rp endpoint job retry ENDPOINT_ID JOB_ID
-rp endpoint purge ENDPOINT_ID
-```
-
-`retry` requeues a failed or timed-out job. `purge` removes queued jobs after confirmation and leaves running jobs alone.
-
-For a load-balancing endpoint, use an HTTP path:
-
-```bash
-rp endpoint run LB_ENDPOINT_ID --path /v1/models
-```
-
-The HTTP method defaults to `GET` without a body and `POST` with one. Override it with `--method`.
-
-## rp volume
-
-Create, inspect, resize, and delete network and global volumes:
-
-```bash
-rp volume list --json
-rp volume list --global
-rp volume get VOLUME_ID
-rp volume create --name model-cache --size 100 --data-center EU-RO-1
-rp volume create --name shared-models --type global
-rp volume update VOLUME_ID --name training-data
-rp volume expand VOLUME_ID --size +50
-rp volume delete VOLUME_ID
-```
-
-Network volumes require `--size` in GB and belong to one data center. Use `--data-center` for an exact location, or `--region` to choose from matching locations. `--tier standard|high_performance` selects a storage tier supported by that data center. Global volumes use `--type global` and have no size setting.
-
-`rp volume update --size` sets a network volume's total size. `rp volume expand --size` accepts a new total or `+N` to add N GB. Network volumes can only grow. Deleting a volume deletes its stored data and prompts for confirmation unless you pass `--yes`.
-
-### Transfer files
-
-Upload and download files or folders through the network volume's S3-compatible API:
-
-```bash
-rp volume upload VOLUME_ID ./models models
-rp volume download VOLUME_ID models/ ./models
-```
-
-Transfers accept a network volume ID or name. With only a local upload path or remote download path, the CLI prompts you to choose a volume. A remote download path ending in `/` selects a folder.
-
-S3 credentials are separate from your Runpod API key. Set `RUNPOD_S3_ACCESS_KEY` and `RUNPOD_S3_SECRET_KEY`, use saved credentials, or enter them when prompted. Both commands also accept `--s3-access-key` and `--s3-secret-key`. Prefer environment variables or prompts to keep secrets out of shell history.
-
-Re-run an interrupted transfer to resume it. Files with the same size and a destination copy that is not older are skipped. Use `--force` to transfer them anyway. Unfinished multipart uploads remain in the volume's hidden `.s3compat_uploads` folder and count toward its storage until the upload completes or you remove them.
-
-## rp catalog
-
-Search GPU and CPU pricing and stock by data center:
-
-```bash
-rp catalog
-rp catalog 4090 --available
-rp catalog h100 --serverless --count 2
-rp catalog --cpu --vcpu 8 --region eu
-rp catalog --datacenters --json
-```
-
-The default is Pod GPU pricing and stock. Use `--serverless` for Serverless pricing and GPU pools, or `--cpu` for CPU flavors. Filter by `--region`, `--cloud secure|community` for Pods, `--cuda '>=12.4'`, `--min-vram`, or `--max-price`. `--count` selects GPUs per Pod or worker, and `--available` limits results to hardware in stock. Add `--json` for structured results.
-
-`rp catalog --datacenters` lists catalog data center IDs, regions, supported volume types, global networking, and compliance information. For data center names, locations, and grouped GPU availability, use `rp datacenter list`.
-
-## rp template
-
-Manage reusable container configurations for Pods and Serverless endpoints:
-
-```bash
-rp template list
-rp template list --type official --search pytorch --json
-rp template list --type all
-rp template get TEMPLATE_ID --json
-rp template create --name my-template --image runpod/pytorch:latest --pod --disk 20
-rp template update TEMPLATE_ID --name training-template
-rp template delete TEMPLATE_ID
-```
-
-`list` defaults to your templates with `--type user`. Use `official`, `verified`, or `community` to browse a public catalog, or `all` to combine your templates with all three catalogs. `--search` matches the ID, name, or image without regard to case. Running `get` without an ID lets you pick one of your templates interactively.
-
-`create` requires `--name` and `--image`. Creation and updates accept these options:
-
-| Option | Description |
-| --- | --- |
-| `--name`, `--image` | Template name and container image. |
-| `--serverless`, `--pod` | Select the workload type. |
-| `--public`, `--private` | Set public catalog visibility. |
-| `--disk` | Container disk size in GB. |
-| `--port` | Exposed port such as `8888/http`. Repeat for multiple ports. |
-| `--env` | Environment variable as `KEY=VALUE`. Repeat for multiple variables. |
-| `--cmd`, `--entrypoint` | Container command and entrypoint, parsed as shell words. |
-| `--registry` | Registry credential ID or name. An empty value clears it. |
-| `--volume-size`, `--volume-path` | Persistent volume size in GB and absolute mount path for Pod templates. The path defaults to `/workspace` on creation. |
-
-Updates retain unspecified settings. `--env` edits individual keys, and `--unset-env KEY` removes a key. `--port` replaces the exposed ports, and `--clear-ports` removes all ports. Environment values are stored in the template, so use platform secret references for sensitive values.
-
-`list`, `get`, `create`, and `update` accept `--json`. `delete` prompts for confirmation unless you pass `--yes`.
-
-## rp user
-
-Inspect your account and balance:
-
-```bash
-rp user
-rp user --json
-rp user info --json
-rp user balance --json
-```
-
-`rp user` displays account information by default, as does `rp user info`. This includes your ID, email, spending, and notification settings. Use `rp user balance` to inspect your credit balance, hourly spending, and spending limit. Each accepts `--json` for structured output.
-
-`rp account` and `rp me` are aliases for the same command group. For example, `rp account balance --json` and `rp me info` work the same way as their `rp user` equivalents.
-
-## rp datacenter
-
-List data center names, locations, and grouped GPU availability:
-
-```bash
-rp datacenter list
-rp datacenter list --json
-```
-
-This command reads data center details from Runpod's GraphQL API. Use `--json` to inspect the grouped GPU availability in structured output. Use `rp catalog` for GPU and CPU pricing and stock searches.
-
-## rp completion
-
-Print shell completion scripts for Bash, Zsh, or Fish:
-
-```bash
-rp completion bash
-rp completion zsh
-rp completion fish
-```
-
-For example, add this line to your Zsh profile to enable completion for `rp` commands, flags, and resource IDs:
-
-```bash
-eval "$(rp completion zsh)"
 ```
 
 ## Next steps
