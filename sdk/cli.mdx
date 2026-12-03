@@ -1,10 +1,10 @@
 ---
 title: "rp CLI reference"
 sidebarTitle: "CLI reference"
-description: "Reference for the rp CLI in the runpod Python package: log in, deploy apps, compare hardware pricing, and manage Serverless endpoints, Pods, and volumes."
+description: "Reference for the rp CLI in the runpod Python package: log in, deploy apps, check hardware and balance, and manage endpoints, Pods, templates, and volumes."
 ---
 
-The `rp` CLI is installed with the `runpod` Python package. Use it to authenticate, develop and deploy apps, compare hardware pricing and stock, and work with Serverless endpoints, Pods, volumes, and SSH keys. The same CLI is also available under the name `runpod`, so `rp flash deploy` and `runpod flash deploy` are equivalent.
+The `rp` CLI is installed with the `runpod` Python package. Use it to authenticate, develop and deploy apps, and compare hardware pricing and stock. It also checks your account balance and manages Serverless endpoints, Pods, templates, volumes, and SSH keys. The same CLI is also available under the name `runpod`, so `rp flash deploy` and `runpod flash deploy` are equivalent.
 
 <Note>
   The `rp` CLI is separate from [`runpodctl`](/runpodctl/overview), which is a standalone binary with a different set of commands.
@@ -49,8 +49,13 @@ rp endpoint create --name my-endpoint --type queue --image IMAGE --gpu 4090
 rp endpoint run ENDPOINT_ID --data '{"prompt": "hello"}'
 rp endpoint logs ENDPOINT_ID --follow
 
+# Templates
+rp template list
+rp template create --name my-template --image IMAGE --serverless
+
 # Hardware pricing and stock
 rp catalog h100
+rp datacenter list
 
 # Volumes
 rp volume list
@@ -58,6 +63,10 @@ rp volume create --name models --size 100 --region eu
 rp volume upload VOLUME ./dataset datasets/dataset
 rp volume download VOLUME outputs/ ./outputs
 rp volume delete VOLUME_ID
+
+# Account
+rp user
+rp user balance --json
 
 # Shell completion
 rp completion zsh
@@ -312,7 +321,7 @@ All network volumes you attach to a Pod must be in the same data center. If you 
 | Flag | Description |
 | --- | --- |
 | `--image IMAGE` | The container image, such as `runpod/pytorch:latest`. |
-| `--template ID` | A template ID whose container settings to apply. |
+| `--template ID` | A [template](#rp-template) ID whose container settings to apply. |
 | `--env`, `-e KEY=VALUE` | An environment variable. Repeat the flag to set more than one. |
 | `--port`, `-p PORT/PROTOCOL` | A port to expose, such as `8888/http` or `22/tcp`. Repeat the flag to expose more than one. |
 | `--disk GB` | The container disk size, in GB. |
@@ -507,6 +516,68 @@ rp endpoint run ENDPOINT_ID --path /v1/chat/completions --input request.json
 
 `rp endpoint delete` deletes an endpoint and its workers. The CLI asks you to confirm. Add `--yes` to skip the prompt. A non-interactive shell requires `--yes`.
 
+## rp template
+
+A template saves a container configuration, such as an image, environment variables, and ports. Reuse it when you create Pods or Serverless endpoints. Manage your templates and browse public ones:
+
+```bash
+rp template list                                     # List your templates
+rp template list --type official --search pytorch    # Search official Runpod templates
+rp template get TEMPLATE_ID                          # Show a template's settings
+rp template create --name my-template --image IMAGE --serverless
+rp template update TEMPLATE_ID --env DEBUG=1         # Add or change one environment variable
+rp template delete TEMPLATE_ID                       # Delete a template
+```
+
+By default, `rp template list` shows the templates on your account. To browse public templates instead, pass `--type`:
+
+| Value | Lists |
+| --- | --- |
+| `user` | The templates on your account. This is the default. |
+| `official` | Official Runpod templates. |
+| `verified` | Verified public templates. |
+| `community` | Community templates. |
+| `all` | Your templates and every public catalog together. |
+
+To narrow the list, add `--search TEXT`. It keeps templates whose ID, name, or image contains the text, ignoring case.
+
+If you leave out `TEMPLATE_ID` from `rp template get`, the CLI prompts you to pick one of your templates. Add `--json` to `list`, `get`, `create`, or `update` to print JSON for use in scripts.
+
+To use a template, pass its ID to `rp pod create --template` or `rp endpoint create --template`.
+
+### Create a template
+
+`rp template create` requires `--name` and `--image`. It creates a private Pod template unless you pass `--serverless` or `--public`.
+
+| Flag | Description |
+| --- | --- |
+| `--name NAME` | The template name. |
+| `--image IMAGE` | The container image, such as `runpod/pytorch:latest`. |
+| `--serverless` | Create a template for Serverless endpoints. Use `--pod` for a Pod template. |
+| `--public` | List the template in the public catalog. Use `--private` to keep it on your account only. |
+| `--disk GB` | The container disk size, in GB. |
+| `--port PORT/PROTOCOL` | A port to expose, such as `8888/http`. Repeat the flag to expose more than one. |
+| `--env KEY=VALUE` | An environment variable. Repeat the flag to set more than one. |
+| `--cmd COMMAND` | The container `CMD`, as a shell string. |
+| `--entrypoint COMMAND` | The container `ENTRYPOINT`, as a shell string. |
+| `--registry NAME` | The name or ID of saved [registry credentials](#secrets-and-registries) for a private image. Pass `''` to clear it. |
+| `--volume-size GB` | The size of the volume disk, at least 10 GB. Pod templates only. |
+| `--volume-path PATH` | The absolute mount path of the volume disk. Defaults to `/workspace`. Pod templates only. |
+
+To add a volume disk, pass `--volume-size`. `--volume-path` on its own works only on a template that already has one.
+
+The template stores environment variable values as you pass them. For API keys and other sensitive values, set the variable to a [secret](/pods/templates/secrets) reference, such as `--env 'HF_TOKEN={{ RUNPOD_SECRET_hf_token }}'`, instead of the value itself.
+
+### Update a template
+
+`rp template update TEMPLATE_ID` takes the same flags as `create` and changes only the settings you pass. The template keeps the rest.
+
+`--env` adds or replaces individual variables in the template's environment, and `--unset-env KEY` removes one. `--port` replaces the full list of exposed ports, and `--clear-ports` removes them all. If you change only `--volume-size` or `--volume-path`, the volume disk keeps its other setting.
+
+### Delete a template
+
+`rp template delete TEMPLATE_ID` deletes a template. The CLI asks you to confirm. Add `--yes` to skip the prompt. A non-interactive shell requires `--yes`.
+
 ## rp catalog
 
 Compare GPU and CPU pricing and stock across data centers before you choose hardware for a Pod or Serverless endpoint:
@@ -541,6 +612,17 @@ By default, the command shows Pod prices for Secure Cloud and Community Cloud. A
 `--count`, `--cuda`, `--min-vram`, and `--max-price` apply only to GPU searches. With `--datacenters`, filter by passing `--region` or a region as the query. The other filters don't apply.
 
 To use what you find in an app, see [GPU types](/sdk/configuration/gpu-types) and [CPU types](/sdk/configuration/cpu-types).
+
+## rp datacenter
+
+List data centers with their ID, name, and location, and the stock status of each GPU type they offer:
+
+```bash
+rp datacenter list           # Data centers and GPU stock as a table
+rp datacenter list --json    # The same data as JSON, for use in scripts
+```
+
+Use the list to find where a GPU is in stock before you choose `--region` or `--data-center` for a Pod or network volume. For prices, filters, and data center features such as network volume types and compliance certifications, use [`rp catalog`](#rp-catalog).
 
 ## rp volume
 
@@ -632,6 +714,28 @@ To transfer files from Python code, see [Upload and download files](/sdk/configu
 ### Delete a volume
 
 `rp volume delete` permanently deletes a volume and all the data stored on it. The CLI shows the volume's details and asks you to confirm. Add `--yes` to skip the prompt. A non-interactive shell requires `--yes`. The command works on network volumes and global volumes. Before you delete a volume, check that no other app, Pod, or endpoint uses it.
+
+## rp user
+
+Show your account details, spending, and notification settings:
+
+```bash
+rp user                  # Account ID, email, balance, spending, and notification settings
+rp user balance          # Only the balance, spending per hour, and spending limit
+rp user balance --json   # The balance fields as JSON, for use in scripts
+```
+
+`rp user info` shows the same details as `rp user`. `rp account` and `rp me` are aliases for `rp user`, so `rp me balance` also works. The notification settings show whether notifications are on for stale Pods, general Pod events, and a low balance.
+
+The table output shows amounts in US dollars. With `--json`, `rp user balance` prints the raw values:
+
+```json
+{
+  "clientBalance": 42.5,
+  "currentSpendPerHr": 0.69,
+  "spendLimit": 80
+}
+```
 
 ## rp completion
 
