@@ -31,19 +31,15 @@ Ray, Python, CUDA, and PyTorch versions are pinned in the image. Because the hea
 
 ## The Ray cluster image
 
-The supported image is published as pinned, versioned tags of [`runpod/ray-cluster`](https://hub.docker.com/r/runpod/ray-cluster). It includes Python, CUDA, PyTorch, and Ray 2.59.0.
-
-{/* TODO(DOCS-609): Taylor to confirm final tag naming and template name for alpha (known tag: runpod/ray-cluster:1.1.2-cu1281-torch2130-ubuntu2404). */}
+The supported image is published as pinned, versioned tags of [`runpod/ray-cluster`](https://hub.docker.com/r/runpod/ray-cluster). It includes Python, CUDA, PyTorch, and Ray 2.59.0. The current version is `3.0.0`. For example, the **Ray Cluster** template uses `runpod/ray-cluster:3.0.0-cu1320-torch2150-ubuntu2404`.
 
 When you create a Ray Cluster, use the **Ray Cluster** template. The console lists Ray-compatible templates first, with a **Ray compatible** badge. The template uses the supported image and exposes the right ports on the head node. If you change the template's ports, Runpod can't guarantee that the cluster works. Use the template as is unless you need dependencies that are slow to install for every job. See [build a custom image](#build-a-custom-image).
 
 ## Serve a model with the inference variant
 
-The inference variant of the image (`runpod/ray-cluster:VERSION-inference-cu1300-torch2130-ubuntu2404`) serves one Hugging Face model across every node of the cluster, with no image build. It keeps the same entrypoint, so Ray starts exactly as it does with the base image. After every node has joined, the head node runs vLLM across the whole cluster and serves the model through a [LiteLLM](https://docs.litellm.ai/) proxy on port `4000`, with OpenAI-compatible and Anthropic-compatible APIs.
+The inference variant of the image (`runpod/ray-cluster:3.0.0-inference-cu1300-torch2130-ubuntu2404`) serves one Hugging Face model across every node of the cluster, with no image build. It keeps the same entrypoint, so Ray starts exactly as it does with the base image. After every node has joined, the head node runs vLLM across the whole cluster and serves the model through a [LiteLLM](https://docs.litellm.ai/) proxy on port `4000`, with OpenAI-compatible and Anthropic-compatible APIs.
 
 The **Ray Inference** template uses this image and exposes port `4000`. You configure the model with environment variables such as `MODEL_REPO` and `LITELLM_MASTER_KEY`. To deploy it, send requests, and connect coding agents such as Claude Code, follow [serve a model across a Ray Cluster with vLLM and LiteLLM](/instant-clusters/ray-litellm).
-
-{/* TODO(DOCS-609): replace VERSION with the published tag once runpod/containers#245 ships. */}
 
 ## Create a Ray Cluster with the REST API
 
@@ -56,7 +52,7 @@ curl -X POST https://api.runpod.io/v2/clusters \
     -d '{
         "name": "my-ray-cluster",
         "type": "RAY",
-        "templateId": "RAY_TEMPLATE_ID",
+        "templateId": "vn5wq67quu",
         "compute": {
             "gpuTypeId": "NVIDIA H100 80GB HBM3",
             "gpuCountPerPod": 2,
@@ -65,7 +61,7 @@ curl -X POST https://api.runpod.io/v2/clusters \
     }'
 ```
 
-{/* TODO(DOCS-609): replace RAY_TEMPLATE_ID with the public Ray Cluster template ID once it's published. */}
+`vn5wq67quu` is the ID of the **Ray Cluster** template.
 
 To set environment variables such as `RAY_START_EXTRA_ARGS`, save them in your own template, because a request with `templateId` can't include `env`.
 
@@ -126,6 +122,8 @@ Set these variables in the environment variables of the template you use for the
 | `RAY_DASHBOARD_PASSWORD` | Value of `JUPYTER_PASSWORD` | Used as the Ray token when `RAY_AUTH_TOKEN` is unset. |
 | `GRAFANA_PASSWORD` | Value of `JUPYTER_PASSWORD` | Token for the Grafana instance on the head node. |
 | `RAY_CLUSTER_METRICS` | `1` | Set to `0` to turn off the Prometheus and Grafana metrics stack on the head node. |
+| `MODEL_REPO` | None (required for the Ray Inference template) | Hugging Face model that the inference image serves, such as `Qwen/Qwen3-0.6B`. Ray Inference template only. |
+| `HF_TOKEN` | None | Hugging Face token. Ray Inference template only. Required if the model is gated or private. |
 | `LITELLM_MASTER_KEY` | None (required for the Ray Inference template) | API key for the inference API on port `4000`. Ray Inference template only. Must be at least 16 characters and different from the other passwords on the Pod. See [inference environment variables](/instant-clusters/ray-litellm#inference-environment-variables). |
 
 Runpod also sets `NODE_RANK`, `NUM_NODES`, and the standard cluster variables on every Pod. See the [Instant Clusters configuration reference](/instant-clusters/configuration) for the full list.
@@ -251,9 +249,7 @@ fi
 exec /start.sh
 ```
 
-After you push the image, create a [template](/pods/templates/manage-templates) that uses it, then select that template when you create a Ray Cluster. Any template whose image is built from the supported image can create a Ray Cluster. The console lists templates marked as Ray compatible first, with a **Ray compatible** badge.
-
-{/* TODO(DOCS-609): add how customers mark their own template as Ray compatible once the "Ray cluster compatible" checkbox ships on the template form (STO-992). Until then it's only settable through the GraphQL saveTemplate mutation (rayClusterCapable). */}
+After you push the image, create a [template](/pods/templates/manage-templates) that uses it, then select that template when you create a Ray Cluster. Any template whose image is built from the supported image can create a Ray Cluster. The **Ray compatible** badge appears only on Runpod's Ray templates, so your own template doesn't show it, but it still works.
 
 ## Limitations
 
@@ -264,8 +260,6 @@ After you push the image, create a [template](/pods/templates/manage-templates) 
 ## Troubleshooting
 
 ### Cluster creation fails with an image error
-
-{/* TODO(DOCS-609): in the 11/12 demo this showed as a pod initialization "image pull error". Taylor plans to make the message more specific. Confirm the final text before publishing. */}
 
 The Pods fail to initialize with an error saying that Ray cluster pods require the official Ray cluster image or an image built from it. The template uses an image that isn't the supported Ray cluster image or built from it, or the template overrides the image entrypoint. Use the Ray Cluster template, or rebuild your image with `FROM runpod/ray-cluster:TAG` and keep the entrypoint.
 
