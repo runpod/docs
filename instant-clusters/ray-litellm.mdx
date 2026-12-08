@@ -49,7 +49,7 @@ vLLM listens only on the head node's loopback interface, so it's never reachable
 1. Open the [Instant Clusters page](https://console.runpod.io/instant-clusters) and click **Create Cluster**.
 2. Select **Ray** as the cluster type.
 3. Name your cluster, set **Pod Count** to **2**, and select **8x H100 SXM** as the GPU configuration for each Pod.
-4. Optionally, select a [network volume](/storage/network-volumes) to share data across nodes.
+4. Select a [network volume](/storage/network-volumes). This is optional but recommended: every node shares one copy of the model weights, and the weights persist across restarts. Size the volume for the model. For example, `Qwen/Qwen3-235B-A22B-Instruct-2507` needs about 470 GB.
 5. Select the **Ray Inference** template. The console lists Ray-compatible templates first, with a **Ray compatible** badge. This template uses the inference image and exposes the API on port `4000` alongside the usual Ray Cluster ports.
 6. Click **Edit Template** and add the following environment variables:
 
@@ -75,7 +75,7 @@ Runpod deploys one Pod per node. The Pod with rank `0` is the Ray head node, and
 
 Each Pod starts Ray as soon as its container starts. The worker waits for the head node, then joins. After every node has joined, the head node starts vLLM, and after vLLM has loaded the model, the head node starts LiteLLM.
 
-Each node downloads its own copy of the model weights, and loading a large model across nodes can take several minutes.
+The head node downloads the model weights before it starts vLLM. With a shared network volume, the weights are downloaded once and every node reuses them, including after a restart. Without one, each node downloads its own copy, which takes longer and uses more disk. Loading a large model across nodes can take several minutes.
 
 1. On the Instant Clusters page, expand your cluster and select the head Pod (rank `0`).
 2. Click **Connect** and check the status of port `4000`. It shows as ready once LiteLLM is serving the model.
@@ -208,12 +208,11 @@ A model this small is enough to check that the agent can reach your cluster and 
 
 ## Step 5: Monitor the cluster
 
-1. Select the head Pod and click **Connect**.
-2. Click **Ray Dashboard**. The console signs you in with the head node's token.
+1. In the cluster's status bar, above the head node's card, click the Ray dashboard link. The console signs you in with the head node's token.
 3. Open the **Cluster** tab to see live CPU, GPU, memory, and disk usage for each node.
 4. Open the **Metrics** tab to see historical charts for every node.
 
-The head node's Grafana instance also includes an **Inference** folder with vLLM's dashboards and LiteLLM's dashboard. Use them to track request rates, latency, token throughput, and cache usage. Open Grafana from the head Pod's **Connect** menu.
+The head node's Grafana instance also includes an **Inference** folder with vLLM's dashboards and LiteLLM's dashboard. Use them to track request rates, latency, token throughput, and cache usage. Open Grafana from the link in the cluster's status bar.
 
 See [open the Ray dashboard](/instant-clusters/ray-clusters#open-the-ray-dashboard) for token details and troubleshooting.
 
@@ -243,7 +242,7 @@ Set these variables in the template you use for the cluster, in addition to the 
 
 ### Requests return `502`
 
-The model is still loading, or vLLM or LiteLLM didn't start. Check the head Pod's logs for `[ray-inference]` messages. If vLLM or LiteLLM exits, the Pod stays up so you can investigate, and the log names the cause. Fix the cause, then restart the head Pod to serve again. Workers don't rejoin a restarted head node on their own, so restart the worker Pods after the head node is back.
+The model is still loading, or vLLM or LiteLLM didn't start. If port `4000` never becomes ready, first check that `LITELLM_MASTER_KEY` is set and follows the rules in [inference environment variables](#inference-environment-variables). Without a valid key, the Pod starts but nothing serves on port `4000`. Check the head Pod's logs for `[ray-inference]` messages. If vLLM or LiteLLM exits, the Pod stays up so you can investigate, and the log names the cause. Fix the cause, then restart the head Pod to serve again. Workers don't rejoin a restarted head node on their own, so restart the worker Pods after the head node is back.
 
 ### Requests return `401` or `400` with `No connected db.`
 
