@@ -77,18 +77,26 @@ For every request field, and for renaming or deleting a cluster, see the [Cluste
 
 Connect to the head node over [SSH](/pods/configuration/use-ssh) or JupyterLab, then submit work with `ray job submit` or a Python driver.
 
+Put your job's files in their own folder first, then submit the job from that folder:
+
 ```bash
 # Run on the head node.
-ray job submit --working-dir . -- python my_job.py
+mkdir -p /workspace/job
+cp my_job.py /workspace/job/
+ray job submit --working-dir /workspace/job -- python my_job.py
 ```
 
-This command uploads the current directory to the cluster and runs `my_job.py` as a Ray job.
+This command uploads the `/workspace/job` folder to the cluster and runs `my_job.py` as a Ray job.
+
+<Tip>
+  `ray job submit` reads and hashes every file in `--working-dir` before it uploads them. Point it at a small folder that holds only your job's files. A large directory, such as `/workspace` on a network volume that already holds data, can make the submit very slow.
+</Tip>
 
 For light, per-job dependencies, use Ray's [runtime environments](https://docs.ray.io/en/latest/ray-core/handling-dependencies.html) instead of building a new image:
 
 ```bash
 ray job submit \
-    --working-dir . \
+    --working-dir /workspace/job \
     --runtime-env-json '{"pip": ["datasets", "transformers"]}' \
     -- python my_job.py
 ```
@@ -99,7 +107,7 @@ You can also keep a Python virtual environment on a [network volume](/storage/ne
 
 ```bash
 ray job submit \
-    --working-dir . \
+    --working-dir /workspace/job \
     --runtime-env-json '{"py_executable": "/workspace/venv/bin/python"}' \
     -- python my_job.py
 ```
@@ -118,6 +126,7 @@ Set these variables in the environment variables of the template you use for the
 | `RAY_DASHBOARD_PASSWORD` | Value of `JUPYTER_PASSWORD` | Used as the Ray token when `RAY_AUTH_TOKEN` is unset. |
 | `GRAFANA_PASSWORD` | Value of `JUPYTER_PASSWORD` | Token for the Grafana instance on the head node. |
 | `RAY_CLUSTER_METRICS` | `1` | Set to `0` to turn off the Prometheus and Grafana metrics stack on the head node. |
+| `LITELLM_MASTER_KEY` | None (required for the Ray Inference template) | API key for the inference API on port `4000`. Ray Inference template only. Must be at least 16 characters and different from the other passwords on the Pod. See [inference environment variables](/instant-clusters/ray-litellm#inference-environment-variables). |
 
 Runpod also sets `NODE_RANK`, `NUM_NODES`, and the standard cluster variables on every Pod. See the [Instant Clusters configuration reference](/instant-clusters/configuration) for the full list.
 
@@ -156,15 +165,14 @@ To open the dashboard:
   <Step title="Open your cluster">
     Go to the [Instant Clusters page](https://console.runpod.io/instant-clusters) and select your Ray Cluster.
   </Step>
-  <Step title="Connect to the head node">
-    Select the head Pod (rank `0`), then click **Connect**.
-  </Step>
   <Step title="Open the dashboard">
-    Click **Ray Dashboard**. The console opens the dashboard with your token, and the dashboard sets a session cookie so you stay signed in.
+    In the cluster's status bar, above the head node's card, click the Ray dashboard link. The status bar also has links to Grafana and JupyterLab.
+
+    You can also select the head Pod (rank `0`), click **Connect**, then click **Ray Dashboard**.
   </Step>
 </Steps>
 
-{/* TODO(DOCS-609): once the latest main-ui changes are deployed to prod, the Ray dashboard, Grafana, and Jupyter links also appear in the cluster status bar above the head node card. Update these steps then. */}
+The console opens the dashboard with your token, and the dashboard sets a session cookie so you stay signed in.
 
 To open the dashboard from a URL instead, append your token as a query parameter:
 
@@ -250,11 +258,8 @@ After you push the image, create a [template](/pods/templates/manage-templates) 
 ## Limitations
 
 - Ray Clusters run only on the supported image or an image built from it. Creating a Ray Cluster with any other image fails.
-- The status shown on the cluster card reflects the requested cluster, not whether Ray is ready. Run `ray status` on the head node to check readiness.
 - Ray processes aren't restarted automatically. If Ray exits on a node, the Pod stays up so you can connect and investigate, but that node leaves the cluster.
 - If the head node restarts, workers that were already running don't rejoin on their own. Restart the worker Pods after the head node is back.
-
-{/* TODO(DOCS-609): remove the cluster card status bullet once the latest main-ui changes are deployed to prod (fixed, not yet deployed). */}
 
 ## Troubleshooting
 
