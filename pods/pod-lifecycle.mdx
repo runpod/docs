@@ -48,18 +48,9 @@ curl --request POST \
   }'
 ```
 
-To compute a timestamp two hours from now in a shell:
-
-```bash
-date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%SZ
-
-# If using macOS:
-date -u -v+2H +%Y-%m-%dT%H:%M:%SZ
-```
-
 ### Extend, shorten, or clear the stop time
 
-Send a `PATCH` request with a new `stopAt` value to move the stop time. Send `null` to remove it. Changing `stopAt` doesn't restart the Pod.
+Send a `PATCH` request with a new `stopAt` value to move the stop time. Send `null` to remove it.
 
 ```bash
 curl --request PATCH \
@@ -103,7 +94,7 @@ The REST `restart` action stops the Pod and then resumes it with the same `stopA
 
 ### Stop time and locked Pods
 
-A locked Pod can't be stopped by the stop time or by you. A request to stop a locked Pod returns `400`. Locking a Pod doesn't clear `stopAt`. After you unlock the Pod, the next check stops it if `stopAt` has already passed. Extend or clear `stopAt` before you unlock a Pod that you want to keep running.
+A locked Pod can't be stopped by the stop time or by you. A request to stop a locked Pod returns `400`. Locking a Pod doesn't clear `stopAt`. After you unlock the Pod, the next check stops it if `stopAt` has already passed. A locked Pod doesn't accept a new `stopAt`, and a single `PATCH` request that sets `locked: false` and a new `stopAt` also fails, because Runpod applies lifecycle fields first. To keep the Pod running, clear `stopAt`, unlock the Pod, and then set a new `stopAt`.
 
 A `PATCH` request that sets `stopAt` and `locked: true` together applies `stopAt` first, so the result is a locked Pod that has a `stopAt`.
 
@@ -244,7 +235,7 @@ After the Pod exists, its detail panel shows its **Automatic stop** and **Restar
 2. Open the Pod's three-dot menu and click **Edit Pod**.
 3. Select the **Lifecycle** tab.
 
-On the **Lifecycle** tab, set **Stop automatically** and the **Restart policy**: **Always restart** (`ALWAYS`), **Restart on failure** (`ON_FAILURE`), or **Never restart** (`NEVER`). With **Restart on failure**, you can also set **Maximum restarts** and select **Terminate after the final exit**. On a stopped Pod, start the Pod first to schedule an automatic stop.
+On the **Lifecycle** tab, set **Stop automatically** and the **Restart policy**: **Always restart** (`ALWAYS`), **Restart on failure** (`ON_FAILURE`), or **Never restart** (`NEVER`). With **Restart on failure**, you can also set **Maximum restarts**. With **Restart on failure** or **Never restart**, you can select **Terminate after the final exit**. On a stopped Pod, start the Pod first to schedule an automatic stop.
 
 The console offers a restart cap only with **Restart on failure**. To set `max` with `ALWAYS`, use the API.
 
@@ -259,7 +250,7 @@ The console offers a restart cap only with **Restart on failure**. To set `max` 
 | **`400` or `422` when you set `max`** | `max` must be 1 or higher, and it can't be combined with `NEVER`. If the error reads `$.restarts: 'not' failed`, you sent `max` together with the `NEVER` policy. Remove `max`, or use `ALWAYS` or `ON_FAILURE`. See [Change lifecycle settings on a running Pod](#change-lifecycle-settings-on-a-running-pod) for the rules. |
 | **A Pod restarted fewer times than `max`** | Only restarts that Runpod makes under the policy count. A resume, or an edit that resets the Pod, sets `restarts.count` back to 0. |
 | **`start` returns `400` with "not enough free vcpu" or "not enough free memory" on the host machine** | The Pod's host doesn't have enough free capacity right now. A stopped Pod stays tied to its host, so wait and try again, or see [Zero GPU Pods](/pods/troubleshooting/zero-gpus) for how to copy your data off or migrate the Pod to another machine. |
-| **A stop time passed but the Pod is still running** | Most likely the Pod is locked. After you unlock it, the next check stops it. Extend or clear `stopAt` first to keep it running. |
+| **A stop time passed but the Pod is still running** | Most likely the Pod is locked. After you unlock it, the next check stops it. To keep it running, clear `stopAt`, unlock the Pod, and then set a new `stopAt`. See [Stop time and locked Pods](#stop-time-and-locked-pods). |
 
 ## Next steps
 
