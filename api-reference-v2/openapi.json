@@ -127,6 +127,10 @@
       "description": "Cross-data-center storage volumes that mount into workloads without pinning them to a data center."
     },
     {
+      "name": "External Volumes",
+      "description": "Customer-owned storage registered with Runpod that mounts into workloads."
+    },
+    {
       "name": "Registries",
       "description": "Container registry credentials used to pull private images."
     },
@@ -237,7 +241,7 @@
           }
         }
       },
-      "TemplateReadme": {
+      "Readme": {
         "headers": {
           "RateLimit": {
             "$ref": "#/components/headers/RateLimit"
@@ -246,7 +250,7 @@
             "$ref": "#/components/headers/RateLimit-Policy"
           }
         },
-        "description": "The template's README, as Markdown.",
+        "description": "The README, as Markdown.",
         "content": {
           "text/markdown; charset=utf-8": {
             "schema": {
@@ -442,6 +446,30 @@
             }
           }
         }
+      },
+      "SkillVariant": {
+        "headers": {
+          "RateLimit": {
+            "$ref": "#/components/headers/RateLimit"
+          },
+          "RateLimit-Policy": {
+            "$ref": "#/components/headers/RateLimit-Policy"
+          }
+        },
+        "description": "The variant's steps, as Markdown.",
+        "content": {
+          "text/markdown; charset=utf-8": {
+            "schema": {
+              "type": "string"
+            },
+            "examples": {
+              "variant": {
+                "summary": "Successful response",
+                "value": "# Prebuilt image\n\n1. Create a pod from the ComfyUI template.\n"
+              }
+            }
+          }
+        }
       }
     },
     "headers": {
@@ -501,6 +529,16 @@
         },
         "example": 30
       },
+      "BillingGpuTypeId": {
+        "name": "gpuTypeId",
+        "in": "query",
+        "required": false,
+        "description": "Filter to spend on one GPU type, as returned by GET /v2/catalog/gpus. CPU pods and CPU serverless workers have no GPU type, so their spend is left out when this is set.\n",
+        "schema": {
+          "type": "string"
+        },
+        "example": "NVIDIA GeForce RTX 4090"
+      },
       "MetricsStartTime": {
         "name": "startTime",
         "in": "query",
@@ -554,6 +592,89 @@
           "maximum": 1000
         },
         "example": 50
+      },
+      "CatalogSearchQuery": {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "description": "Search text, matched case-insensitively. Every word must match. A skill matches on its name, description and tags; a repo also on its GitHub owner and name; a template on its name and image, and a versioned template's tag also on its line's name and description. Enables `orderBy=RELEVANCE`, which becomes the default order.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "example": "comfyui"
+      },
+      "CatalogProducts": {
+        "name": "product",
+        "in": "query",
+        "required": false,
+        "description": "Only return items that deploy to one of these products. Comma-separated.",
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HubProduct"
+          }
+        },
+        "example": [
+          "SERVERLESS"
+        ]
+      },
+      "CatalogMinReliability": {
+        "name": "minReliability",
+        "in": "query",
+        "required": false,
+        "description": "Only return items whose `health.reliability` is at least this value. Unscored items are excluded when this is set.",
+        "schema": {
+          "type": "number",
+          "format": "double",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "example": 0.9
+      },
+      "CatalogOrderDirection": {
+        "name": "orderDirection",
+        "in": "query",
+        "required": false,
+        "description": "Sort direction. Defaults to `ASC` for `orderBy=NAME` and `DESC` otherwise.",
+        "schema": {
+          "$ref": "#/components/schemas/CatalogOrderDirection"
+        },
+        "example": "DESC"
+      },
+      "CatalogCategory": {
+        "name": "category",
+        "in": "query",
+        "required": false,
+        "description": "Only return items in this category, matched exactly and case-insensitively.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "example": "image"
+      },
+      "CatalogTags": {
+        "name": "tags",
+        "in": "query",
+        "required": false,
+        "description": "Only return items carrying every one of these tags, matched exactly and case-insensitively. Comma-separated.",
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "example": [
+          "comfyui",
+          "image"
+        ]
       },
       "ResourceFilters": {
         "name": "filters",
@@ -828,6 +949,30 @@
           "pattern": "^\\d+(\\.\\d+)?$"
         },
         "example": "12.1"
+      },
+      "MinVcpuCountPerGpuFilter": {
+        "name": "minVcpuCountPerGpu",
+        "in": "query",
+        "required": false,
+        "description": "Minimum host vCPUs per GPU for availability filtering, multiplied by `count` to match pod create's placement. Requires include=AVAILABILITY (400 otherwise).",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "example": 8
+      },
+      "MinRamPerGpuFilter": {
+        "name": "minRamPerGpu",
+        "in": "query",
+        "required": false,
+        "description": "Minimum host system RAM (GB) per GPU for availability filtering, multiplied by `count` to match pod create's placement. This is host RAM, not the GPU VRAM in `memory`. Requires include=AVAILABILITY (400 otherwise).",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "example": 100
       },
       "CpuProductFilter": {
         "name": "product",
@@ -1667,7 +1812,7 @@
           "disk": {
             "type": "integer",
             "minimum": 1,
-            "description": "Container disk in GB (ephemeral, wiped on restart)",
+            "description": "Container disk in GB (ephemeral, wiped on restart). On CPU, bounded\nby the selected vCPU count times `maxContainerDiskGbPerVcpu` from\n`GET /v2/catalog/cpus`; a larger value is a 400.\n",
             "examples": [
               50
             ]
@@ -1805,6 +1950,14 @@
                 "items": {
                   "$ref": "#/components/schemas/GlobalMount"
                 }
+              },
+              "external": {
+                "type": "array",
+                "maxItems": 1,
+                "description": "At most one external volume, with no data center constraint. A\npod mounts at most one global or external volume, so `external`\ncannot be combined with `global`; it is combinable with\n`network` but not with `persistent` (both rejected with 400).\nSame PATCH rules as `global`.\n",
+                "items": {
+                  "$ref": "#/components/schemas/ExternalMount"
+                }
               }
             }
           }
@@ -1896,6 +2049,30 @@
           }
         }
       },
+      "ExternalMount": {
+        "type": "object",
+        "required": [
+          "volumeId"
+        ],
+        "additionalProperties": false,
+        "description": "Reference to an ExternalVolume. On a pod, the volume can be mounted,\nmoved, or unmounted after creation (see `UpdatePodMounts`).\n",
+        "properties": {
+          "volumeId": {
+            "type": "string",
+            "description": "ID of an existing ExternalVolume.",
+            "examples": [
+              "ext_abc"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Mount path inside the container. Optional; a default is chosen for you when omitted.",
+            "examples": [
+              "/data"
+            ]
+          }
+        }
+      },
       "UpdatePodMounts": {
         "type": "object",
         "additionalProperties": false,
@@ -1918,6 +2095,14 @@
             "description": "Global volumes to mount, move, or unmount. Up to 2 entries, so a\nrequest can swap the global volume; the pod can still hold at\nmost 1 afterwards.\n",
             "items": {
               "$ref": "#/components/schemas/GlobalMountPatch"
+            }
+          },
+          "external": {
+            "type": "array",
+            "maxItems": 2,
+            "description": "External volumes to mount, move, or unmount. Up to 2 entries, so a\nrequest can swap the external volume. Afterwards the pod can hold\nat most one global or external volume.\n",
+            "items": {
+              "$ref": "#/components/schemas/ExternalMountPatch"
             }
           }
         }
@@ -1991,6 +2176,35 @@
             "description": "ID of an existing GlobalVolume.",
             "examples": [
               "gsb_abc"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Mount path inside the container. Optional; when mounting, a default is chosen for you if omitted.",
+            "examples": [
+              "/data"
+            ]
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "Unmount the volume. Cannot be combined with `path`."
+          }
+        }
+      },
+      "ExternalMountPatch": {
+        "type": "object",
+        "required": [
+          "volumeId"
+        ],
+        "additionalProperties": false,
+        "description": "Mounts, moves, or unmounts the pod's external volume.",
+        "properties": {
+          "volumeId": {
+            "type": "string",
+            "description": "ID of an existing ExternalVolume.",
+            "examples": [
+              "ext_abc"
             ]
           },
           "path": {
@@ -3263,9 +3477,9 @@
               "string",
               "null"
             ],
-            "description": "Short hash of the commit that triggered the build.",
+            "description": "Full SHA of the commit that triggered the build.",
             "examples": [
-              "abc1234"
+              "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812"
             ]
           },
           "commitMessage": {
@@ -4558,6 +4772,20 @@
             "$ref": "#/components/schemas/ContainerConfig"
           },
           {
+            "if": {
+              "not": {
+                "required": [
+                  "templateId"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "image"
+              ]
+            }
+          },
+          {
             "type": "object",
             "required": [
               "name"
@@ -4639,19 +4867,7 @@
             }
           }
         ],
-        "unevaluatedProperties": false,
-        "if": {
-          "not": {
-            "required": [
-              "templateId"
-            ]
-          }
-        },
-        "then": {
-          "required": [
-            "image"
-          ]
-        }
+        "unevaluatedProperties": false
       },
       "UpdatePodRequest": {
         "allOf": [
@@ -5725,7 +5941,7 @@
       },
       "TemplateList": {
         "type": "object",
-        "description": "A bare list of templates. `GET /v2/catalog/templates` returns it as-is (the catalog is a capped, curated set); `GET /v2/templates` composes it with the pagination block via ListTemplatesResponse.\n",
+        "description": "A bare list of templates. `GET /v2/templates` composes it with the pagination block via ListTemplatesResponse.\n",
         "required": [
           "templates"
         ],
@@ -5986,6 +6202,360 @@
           }
         }
       },
+      "ExternalVolume": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "connection",
+          "createdAt",
+          "createdByUserId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique external volume identifier",
+            "examples": [
+              "ext_abc"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable name",
+            "examples": [
+              "training-data"
+            ]
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ExternalVolumeConnection"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the volume was registered"
+          },
+          "createdByUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ID of the user who registered the volume, if known",
+            "examples": [
+              "user_123"
+            ]
+          }
+        }
+      },
+      "ExternalVolumeConnection": {
+        "description": "Where the volume's storage is and how Runpod reaches it — a discriminated union\non `protocol`. Clients should ignore volumes whose `protocol` they do\nnot recognize.\n",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/S3Connection"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "protocol",
+          "mapping": {
+            "S3": "#/components/schemas/S3Connection"
+          }
+        }
+      },
+      "S3Connection": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "bucket",
+          "endpointUrl",
+          "region",
+          "prefix",
+          "authentication"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "description": "Connection discriminator. Always `S3` for this variant.",
+            "enum": [
+              "S3"
+            ]
+          },
+          "bucket": {
+            "type": "string",
+            "examples": [
+              "acme-ml"
+            ]
+          },
+          "endpointUrl": {
+            "type": "string",
+            "description": "S3 endpoint, such as `https://s3.us-west-004.backblazeb2.com`.\n`https://s3.amazonaws.com` when the volume was registered without\none (Amazon S3).\n",
+            "examples": [
+              "https://s3.us-west-004.backblazeb2.com"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Bucket region; null when it is detected at mount.",
+            "examples": [
+              "us-east-1"
+            ]
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Key prefix mounted as the volume root; empty for the whole bucket.",
+            "examples": [
+              "datasets"
+            ]
+          },
+          "authentication": {
+            "$ref": "#/components/schemas/S3Authentication"
+          }
+        }
+      },
+      "S3Authentication": {
+        "description": "How Runpod authenticates to the bucket — a discriminated union on `type`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/S3AccessKeyAuthentication"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "ACCESS_KEY": "#/components/schemas/S3AccessKeyAuthentication"
+          }
+        }
+      },
+      "S3AccessKeyAuthentication": {
+        "type": "object",
+        "required": [
+          "type",
+          "accessKeyId"
+        ],
+        "description": "An access key pair. The secret access key is never returned.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Authentication discriminator. Always `ACCESS_KEY` for this variant.",
+            "enum": [
+              "ACCESS_KEY"
+            ]
+          },
+          "accessKeyId": {
+            "type": "string",
+            "examples": [
+              "AKIAIOSFODNN7EXAMPLE"
+            ]
+          }
+        }
+      },
+      "ExternalVolumeConnectionInput": {
+        "description": "Where the volume's storage is and how to reach it — a discriminated union on `protocol`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/S3ConnectionInput"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "protocol",
+          "mapping": {
+            "S3": "#/components/schemas/S3ConnectionInput"
+          }
+        }
+      },
+      "S3ConnectionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "bucket",
+          "authentication"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "description": "Connection discriminator. Always `S3` for this variant.",
+            "enum": [
+              "S3"
+            ]
+          },
+          "bucket": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$",
+            "description": "Bucket name, up to 63 characters.",
+            "examples": [
+              "acme-ml"
+            ]
+          },
+          "endpointUrl": {
+            "type": "string",
+            "pattern": "^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?$",
+            "description": "S3 endpoint, a public HTTPS address. Omit for Amazon S3.",
+            "examples": [
+              "https://s3.us-west-004.backblazeb2.com"
+            ]
+          },
+          "region": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$",
+            "description": "Bucket region. Omit to detect it at mount.",
+            "examples": [
+              "us-east-1"
+            ]
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 191,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "description": "Key prefix to mount as the volume root. Omit for the whole bucket.\nLeading and trailing slashes are dropped: `/datasets/` is stored\nas `datasets`.\n",
+            "examples": [
+              "datasets"
+            ]
+          },
+          "authentication": {
+            "$ref": "#/components/schemas/S3AuthenticationInput"
+          }
+        }
+      },
+      "S3AuthenticationInput": {
+        "description": "How Runpod authenticates to the bucket — a discriminated union on `type`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/S3AccessKeyAuthenticationInput"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "ACCESS_KEY": "#/components/schemas/S3AccessKeyAuthenticationInput"
+          }
+        }
+      },
+      "S3AccessKeyAuthenticationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "accessKeyId",
+          "secretAccessKey"
+        ],
+        "description": "An access key pair scoped to the bucket. Runpod checks that it can\nlist and read under the prefix before saving it.\n",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Authentication discriminator. Always `ACCESS_KEY` for this variant.",
+            "enum": [
+              "ACCESS_KEY"
+            ]
+          },
+          "accessKeyId": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f\"'\\\\]+$",
+            "examples": [
+              "AKIAIOSFODNN7EXAMPLE"
+            ]
+          },
+          "secretAccessKey": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f\"'\\\\]+$",
+            "description": "Write-only; never returned."
+          }
+        }
+      },
+      "CreateExternalVolumeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "connection"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191,
+            "pattern": "[^\\t-\\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]",
+            "description": "Human-readable name, 1–191 characters with at least one non-whitespace character. Leading and trailing whitespace is trimmed.\n",
+            "examples": [
+              "training-data"
+            ]
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ExternalVolumeConnectionInput"
+          }
+        }
+      },
+      "UpdateExternalVolumeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "Only the provided fields are updated. At least one field must be\npresent; an empty body is rejected. The connection is fixed at\nregistration: register the storage again to change it.\n",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 191,
+            "pattern": "[^\\t-\\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]",
+            "description": "New human-readable name, 1–191 characters with at least one non-whitespace character. Leading and trailing whitespace is trimmed.\n",
+            "examples": [
+              "renamed-volume"
+            ]
+          }
+        }
+      },
+      "UpdateExternalVolumeAuthenticationRequest": {
+        "description": "The volume's new authentication, under the volume's `protocol` — a\ndiscriminated union on `protocol`.\n",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/S3AuthenticationUpdate"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "protocol",
+          "mapping": {
+            "S3": "#/components/schemas/S3AuthenticationUpdate"
+          }
+        }
+      },
+      "S3AuthenticationUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "authentication"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "description": "The volume's protocol. Always `S3` for this variant.",
+            "enum": [
+              "S3"
+            ]
+          },
+          "authentication": {
+            "$ref": "#/components/schemas/S3AuthenticationInput"
+          }
+        }
+      },
+      "ListExternalVolumesResponse": {
+        "type": "object",
+        "required": [
+          "externalVolumes",
+          "pagination"
+        ],
+        "properties": {
+          "externalVolumes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalVolume"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
       "EndpointMount": {
         "type": "object",
         "required": [
@@ -6007,7 +6577,8 @@
         "type": "object",
         "required": [
           "network",
-          "global"
+          "global",
+          "external"
         ],
         "description": "Volumes mounted on every worker of the endpoint.",
         "properties": {
@@ -6018,6 +6589,12 @@
             }
           },
           "global": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EndpointMount"
+            }
+          },
+          "external": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EndpointMount"
@@ -6040,6 +6617,14 @@
           "global": {
             "type": "array",
             "maxItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/EndpointMount"
+            }
+          },
+          "external": {
+            "type": "array",
+            "maxItems": 1,
+            "description": "At most one external volume. Same rules as `global`: present\nreplaces, `[]` detaches, omitted leaves it, and it cannot be on the\nendpoint together with a network or global volume.\n",
             "items": {
               "$ref": "#/components/schemas/EndpointMount"
             }
@@ -6437,6 +7022,1235 @@
           "SERVERLESS"
         ]
       },
+      "CatalogOrderDirection": {
+        "type": "string",
+        "description": "Sort direction.",
+        "enum": [
+          "ASC",
+          "DESC"
+        ],
+        "x-enum-varnames": [
+          "CatalogOrderDirectionAsc",
+          "CatalogOrderDirectionDesc"
+        ]
+      },
+      "HubProduct": {
+        "type": "string",
+        "description": "Where a catalog item deploys.",
+        "enum": [
+          "POD",
+          "SERVERLESS"
+        ],
+        "x-enum-varnames": [
+          "HubProductPod",
+          "HubProductServerless"
+        ]
+      },
+      "CatalogOrderBy": {
+        "type": "string",
+        "description": "`RELEVANCE` orders by search match and is only valid with `search`. `POPULAR` orders by deploys (repos) or deployers (templates), `UPDATED` by `updatedAt`, `HEALTH` by `health.reliability` (unscored items last in either direction) and `NAME` by `name`. Ties break on `id`.",
+        "enum": [
+          "RELEVANCE",
+          "POPULAR",
+          "UPDATED",
+          "HEALTH",
+          "NAME"
+        ],
+        "x-enum-varnames": [
+          "CatalogOrderByRelevance",
+          "CatalogOrderByPopular",
+          "CatalogOrderByUpdated",
+          "CatalogOrderByHealth",
+          "CatalogOrderByName"
+        ]
+      },
+      "CatalogTemplateType": {
+        "type": "string",
+        "description": "`SINGLE` is a standalone template. `VERSIONED` is a tag of a versioned template line; the list shows each line's current tags.",
+        "enum": [
+          "SINGLE",
+          "VERSIONED"
+        ],
+        "x-enum-varnames": [
+          "CatalogTemplateTypeSingle",
+          "CatalogTemplateTypeVersioned"
+        ]
+      },
+      "CatalogTemplate": {
+        "description": "A public template. Every `id` is deployable and resolves at `GET /v2/templates/{id}`.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Template"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogTemplateHubFields"
+          }
+        ]
+      },
+      "ListCatalogTemplatesResponse": {
+        "type": "object",
+        "required": [
+          "templates",
+          "pagination"
+        ],
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogTemplate"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "CatalogSkillMcpSupport": {
+        "type": "string",
+        "description": "Whether an agent with only the Runpod MCP server can finish the skill: `FULL`, `PARTIAL`, or `NONE`.",
+        "enum": [
+          "FULL",
+          "PARTIAL",
+          "NONE"
+        ],
+        "x-enum-varnames": [
+          "CatalogSkillMcpSupportFull",
+          "CatalogSkillMcpSupportPartial",
+          "CatalogSkillMcpSupportNone"
+        ]
+      },
+      "CatalogSkillOrderBy": {
+        "type": "string",
+        "description": "`RELEVANCE` orders by search match and is only valid with `search`; `UPDATED` by `updatedAt`; `NAME` by `name`. Ties break on `id`.",
+        "enum": [
+          "RELEVANCE",
+          "UPDATED",
+          "NAME"
+        ],
+        "x-enum-varnames": [
+          "CatalogSkillOrderByRelevance",
+          "CatalogSkillOrderByUpdated",
+          "CatalogSkillOrderByName"
+        ]
+      },
+      "CatalogSkill": {
+        "type": "object",
+        "description": "A skill: a step-by-step guide, published by Runpod, that an agent follows to set up a workload. Read its README at `GET /v2/catalog/skills/{id}/readme`.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "tags",
+          "mcpSupport",
+          "official",
+          "sourceUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable skill identifier.",
+            "examples": [
+              "02-comfyui-pod"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "ComfyUI server on a pod"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "examples": [
+              "Provisions a GPU pod, gets ComfyUI running with a checkpoint and the default text-to-image workflow, and returns a proxy URL for the web UI."
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "description": "Lowercase kebab-case labels.",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "comfyui",
+                "image-generation",
+                "pod"
+              ]
+            ]
+          },
+          "mcpSupport": {
+            "description": "Null when the skill doesn't say.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogSkillMcpSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "official": {
+            "type": "boolean",
+            "description": "Whether Runpod publishes it. Always true for skills.",
+            "examples": [
+              true
+            ]
+          },
+          "sourceUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Raw GitHub URL of the skill's README.",
+            "examples": [
+              "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/README.md"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2026-07-14T21:20:11Z"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2026-10-13T14:51:26Z"
+            ]
+          }
+        }
+      },
+      "CatalogSkillVariant": {
+        "type": "object",
+        "description": "One way to follow a skill, such as using a prebuilt image or building your own. Read it at `GET /v2/catalog/skills/{id}/variants/{variantId}`.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "default",
+          "sourceUrl"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "examples": [
+              "variant-b-prebuilt"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "Prebuilt official image"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "Deploy Runpod's official ComfyUI image. Least effort, most reliable."
+            ]
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Whether this is the skill's default variant. At most one variant per skill is the default.",
+            "examples": [
+              true
+            ]
+          },
+          "sourceUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Raw GitHub URL of the variant.",
+            "examples": [
+              "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/variant-b-prebuilt.md"
+            ]
+          }
+        }
+      },
+      "CatalogSkillLink": {
+        "type": "object",
+        "description": "A skill or reference document the skill relies on.",
+        "required": [
+          "name",
+          "url"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "examples": [
+              "Storage"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Raw GitHub URL of the skill or reference document.",
+            "examples": [
+              "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod-usage/reference/storage.md"
+            ]
+          }
+        }
+      },
+      "CatalogSkillDetail": {
+        "description": "A skill with its variants.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CatalogSkill"
+          },
+          {
+            "type": "object",
+            "required": [
+              "variants",
+              "supplementalSkills"
+            ],
+            "properties": {
+              "variants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSkillVariant"
+                }
+              },
+              "supplementalSkills": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSkillLink"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ListCatalogSkillsResponse": {
+        "type": "object",
+        "required": [
+          "skills",
+          "pagination"
+        ],
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogSkill"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "ReliabilityTier": {
+        "type": "string",
+        "description": "`UNVERIFIED` while `reliability` is null. Otherwise `UNSTABLE` below Runpod's cutoff for the object's kind and `VERIFIED` at or above it. Set your own bar with `minReliability`.",
+        "enum": [
+          "VERIFIED",
+          "UNVERIFIED",
+          "UNSTABLE"
+        ],
+        "x-enum-varnames": [
+          "ReliabilityTierVerified",
+          "ReliabilityTierUnverified",
+          "ReliabilityTierUnstable"
+        ]
+      },
+      "HubHealth": {
+        "type": "object",
+        "description": "How reliably a catalog item deploys.",
+        "required": [
+          "tier",
+          "reliability",
+          "computedAt"
+        ],
+        "properties": {
+          "tier": {
+            "$ref": "#/components/schemas/ReliabilityTier"
+          },
+          "reliability": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Share of recent deploys that reached a healthy state; 0.9 means 90%. Null until there is enough deploy history to score.",
+            "examples": [
+              0.97
+            ]
+          },
+          "computedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When `reliability` was last computed. Null when never scored.",
+            "examples": [
+              "2026-11-04T06:00:00Z"
+            ]
+          }
+        }
+      },
+      "HubGpuCompatibility": {
+        "type": "object",
+        "description": "The GPUs and CUDA versions a catalog item declares. Empty lists mean it declares none.",
+        "required": [
+          "recommendedGpuTypeIds",
+          "incompatibleGpuTypeIds",
+          "minVramInGb",
+          "allowedCudaVersions",
+          "minCudaVersion"
+        ],
+        "properties": {
+          "recommendedGpuTypeIds": {
+            "type": "array",
+            "description": "GPU type IDs, as in `GET /v2/catalog/gpus`.",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "NVIDIA GeForce RTX 4090",
+                "NVIDIA L4"
+              ]
+            ]
+          },
+          "incompatibleGpuTypeIds": {
+            "type": "array",
+            "description": "GPU type IDs, as in `GET /v2/catalog/gpus`.",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              []
+            ]
+          },
+          "minVramInGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null when it declares none. Repos never declare one.",
+            "examples": [
+              24
+            ]
+          },
+          "allowedCudaVersions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "12.8",
+                "12.9"
+              ]
+            ]
+          },
+          "minCudaVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lowest CUDA version it runs on, applied when `allowedCudaVersions` is empty. Null when it declares none. Templates never declare one.",
+            "examples": [
+              "12.4"
+            ]
+          }
+        }
+      },
+      "CatalogRepository": {
+        "type": "object",
+        "description": "The GitHub repository a Hub repo is built from.",
+        "required": [
+          "owner",
+          "name",
+          "url",
+          "ownerAvatarUrl"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "examples": [
+              "runpod-workers"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "worker-comfyui"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "examples": [
+              "https://github.com/runpod-workers/worker-comfyui"
+            ]
+          },
+          "ownerAvatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "examples": [
+              "https://avatars.githubusercontent.com/u/123456?v=4"
+            ]
+          }
+        }
+      },
+      "CatalogRepoStats": {
+        "type": "object",
+        "required": [
+          "deploys",
+          "stars",
+          "views"
+        ],
+        "properties": {
+          "deploys": {
+            "type": "integer",
+            "examples": [
+              41210
+            ]
+          },
+          "stars": {
+            "type": "integer",
+            "description": "GitHub stars.",
+            "examples": [
+              812
+            ]
+          },
+          "views": {
+            "type": "integer",
+            "description": "Hub page views.",
+            "examples": [
+              190455
+            ]
+          }
+        }
+      },
+      "CatalogRepoReleaseSummary": {
+        "type": "object",
+        "description": "The release the Hub lists for a repo.",
+        "required": [
+          "id",
+          "tag",
+          "releasedAt",
+          "image",
+          "deployable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Hub release ID.",
+            "examples": [
+              "cm8a1b2c3000108l4d5e6f7g8"
+            ]
+          },
+          "tag": {
+            "type": "string",
+            "description": "Git tag.",
+            "examples": [
+              "v5.4.1"
+            ]
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2026-10-28T00:00:00Z"
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The built image. Null while the build is still running.",
+            "examples": [
+              "runpod/worker-comfyui:5.4.1-base"
+            ]
+          },
+          "deployable": {
+            "type": "boolean",
+            "description": "Whether the release has a built image to deploy.",
+            "examples": [
+              true
+            ]
+          }
+        }
+      },
+      "CatalogRepo": {
+        "type": "object",
+        "description": "A Hub repo: a GitHub repository Runpod builds into a deployable image. Read its README at `GET /v2/catalog/repos/{id}/readme`.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "products",
+          "category",
+          "tags",
+          "official",
+          "repository",
+          "health",
+          "stats",
+          "latestRelease",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "examples": [
+              "cm862p99s000008ilegk86af6"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "ComfyUI"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "Empty when the repo has none.",
+            "examples": [
+              "ComfyUI as a serverless API."
+            ]
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HubProduct"
+            },
+            "examples": [
+              [
+                "SERVERLESS"
+              ]
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "image"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "comfyui"
+              ]
+            ]
+          },
+          "official": {
+            "type": "boolean",
+            "description": "Whether Runpod publishes it: true for repos owned by the `runpod-workers` GitHub organization.",
+            "examples": [
+              true
+            ]
+          },
+          "repository": {
+            "$ref": "#/components/schemas/CatalogRepository"
+          },
+          "health": {
+            "$ref": "#/components/schemas/HubHealth"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CatalogRepoStats"
+          },
+          "latestRelease": {
+            "description": "Null until a release is listed.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRepoReleaseSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2025-03-01T00:00:00Z"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the listed release was published.",
+            "examples": [
+              "2026-10-28T00:00:00Z"
+            ]
+          }
+        }
+      },
+      "CatalogEnvInput": {
+        "type": "object",
+        "description": "An environment variable the repo reads, with its default.",
+        "required": [
+          "key",
+          "default",
+          "description",
+          "required"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "examples": [
+              "MODEL_NAME"
+            ]
+          },
+          "default": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The default value as a string. Null when there is none.",
+            "examples": [
+              "Tongyi-MAI/Z-Image-Turbo"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "Hugging Face model to load."
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether the repo needs a value for this variable.",
+            "examples": [
+              true
+            ]
+          }
+        }
+      },
+      "CatalogRepoDeployDefaults": {
+        "type": "object",
+        "description": "How the release deploys by default, from its `hub.json`.",
+        "required": [
+          "computeType",
+          "endpointType",
+          "cpu",
+          "gpuTypeIds",
+          "gpuCount",
+          "containerDiskInGb",
+          "gpuCompatibility",
+          "volume",
+          "env"
+        ],
+        "properties": {
+          "computeType": {
+            "type": "string",
+            "enum": [
+              "GPU",
+              "CPU"
+            ],
+            "x-enum-varnames": [
+              "CatalogRepoComputeTypeGpu",
+              "CatalogRepoComputeTypeCpu"
+            ],
+            "examples": [
+              "GPU"
+            ]
+          },
+          "endpointType": {
+            "description": "The endpoint `type` to create when deploying as a serverless endpoint.",
+            "$ref": "#/components/schemas/EndpointType"
+          },
+          "cpu": {
+            "description": "The CPU flavor and vCPU count when `computeType` is `CPU`. A release that names no flavor gets `cpu3g`, and one that names no vCPU count gets 4. Null for GPU.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaseCpuConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gpuTypeIds": {
+            "type": "array",
+            "description": "GPU type IDs the release deploys to, as in `GET /v2/catalog/gpus`. Empty when it doesn't pin any.",
+            "items": {
+              "type": "string"
+            },
+            "examples": [
+              [
+                "NVIDIA GeForce RTX 4090",
+                "NVIDIA L4"
+              ]
+            ]
+          },
+          "gpuCount": {
+            "type": "integer",
+            "examples": [
+              1
+            ]
+          },
+          "containerDiskInGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null when the release doesn't set one.",
+            "examples": [
+              20
+            ]
+          },
+          "gpuCompatibility": {
+            "$ref": "#/components/schemas/HubGpuCompatibility"
+          },
+          "volume": {
+            "description": "The volume the release asks for. Null when it asks for none.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRepoVolume"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEnvInput"
+            }
+          }
+        }
+      },
+      "CatalogRepoVolume": {
+        "type": "object",
+        "description": "A volume a release asks to have attached at deploy.",
+        "required": [
+          "required",
+          "types"
+        ],
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "Whether the deploy needs the volume, rather than only offering one.",
+            "examples": [
+              true
+            ]
+          },
+          "types": {
+            "type": "array",
+            "description": "The volume types it accepts. Never empty.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogVolumeType"
+            },
+            "examples": [
+              [
+                "GLOBAL",
+                "NETWORK"
+              ]
+            ]
+          }
+        }
+      },
+      "CatalogVolumeType": {
+        "type": "string",
+        "description": "A kind of volume a deploy can attach.",
+        "enum": [
+          "GLOBAL",
+          "NETWORK"
+        ],
+        "x-enum-varnames": [
+          "CatalogVolumeTypeGlobal",
+          "CatalogVolumeTypeNetwork"
+        ],
+        "examples": [
+          "GLOBAL"
+        ]
+      },
+      "CatalogRepoRelease": {
+        "description": "The listed release, with its notes and deploy defaults.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CatalogRepoReleaseSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "notes",
+              "deploy"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "examples": [
+                  "v5.4.1"
+                ]
+              },
+              "notes": {
+                "type": "string",
+                "description": "The release notes. Empty when there are none.",
+                "examples": [
+                  "Adds Flux.2 support."
+                ]
+              },
+              "deploy": {
+                "$ref": "#/components/schemas/CatalogRepoDeployDefaults"
+              }
+            }
+          }
+        ]
+      },
+      "CatalogRepoDetail": {
+        "description": "A repo with its license and listed release.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CatalogRepo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "license",
+              "latestRelease"
+            ],
+            "properties": {
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "examples": [
+                  "MIT"
+                ]
+              },
+              "latestRelease": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CatalogRepoRelease"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ListCatalogReposResponse": {
+        "type": "object",
+        "required": [
+          "repos",
+          "pagination"
+        ],
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRepo"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "CatalogTemplateHubFields": {
+        "type": "object",
+        "description": "The Hub fields of a catalog template. A `VERSIONED` item is one tag of a versioned line: `id`, `name`, `image` and the container fields are the tag's, as `GET /v2/templates/{id}` returns them, and `versionedTemplateId` names the line.",
+        "required": [
+          "type",
+          "versionedTemplateId",
+          "currentVersion",
+          "official",
+          "verified",
+          "products",
+          "health",
+          "gpuCompatibility",
+          "stats",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/CatalogTemplateType"
+          },
+          "versionedTemplateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The versioned line this tag belongs to. Null for `SINGLE`.",
+            "examples": [
+              "cmv9r2rer000vbcnlha8hwf9c"
+            ]
+          },
+          "currentVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The line's current version. Null for `SINGLE`, and for a tag whose line has no current version.",
+            "examples": [
+              "2.7.1"
+            ]
+          },
+          "official": {
+            "type": "boolean",
+            "description": "Whether Runpod publishes the template.",
+            "examples": [
+              true
+            ]
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Whether Runpod has verified this community template.",
+            "examples": [
+              false
+            ]
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HubProduct"
+            },
+            "examples": [
+              [
+                "POD"
+              ]
+            ]
+          },
+          "health": {
+            "$ref": "#/components/schemas/HubHealth"
+          },
+          "gpuCompatibility": {
+            "$ref": "#/components/schemas/HubGpuCompatibility"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CatalogTemplateStats"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2026-10-15T16:25:38Z"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the template's content was last edited.",
+            "examples": [
+              "2026-10-30T18:19:02Z"
+            ]
+          }
+        }
+      },
+      "CatalogTemplateStats": {
+        "type": "object",
+        "description": "Unique users who deployed the template, refreshed periodically. For a `VERSIONED` item, the sum over every tag in its line.",
+        "required": [
+          "deployers",
+          "deployersLast30Days"
+        ],
+        "properties": {
+          "deployers": {
+            "type": "integer",
+            "description": "All time.",
+            "examples": [
+              1840
+            ]
+          },
+          "deployersLast30Days": {
+            "type": "integer",
+            "examples": [
+              211
+            ]
+          }
+        }
+      },
+      "CatalogTemplateChannel": {
+        "type": "string",
+        "description": "The release channel a version holds.",
+        "enum": [
+          "CURRENT",
+          "BETA",
+          "ALPHA"
+        ],
+        "x-enum-varnames": [
+          "CatalogTemplateChannelCurrent",
+          "CatalogTemplateChannelBeta",
+          "CatalogTemplateChannelAlpha"
+        ]
+      },
+      "CatalogTemplateTagChannel": {
+        "type": "string",
+        "description": "The channel a tag holds. `DEPRECATED` once superseded.",
+        "enum": [
+          "CURRENT",
+          "BETA",
+          "ALPHA",
+          "DEPRECATED"
+        ],
+        "x-enum-varnames": [
+          "CatalogTemplateTagChannelCurrent",
+          "CatalogTemplateTagChannelBeta",
+          "CatalogTemplateTagChannelAlpha",
+          "CatalogTemplateTagChannelDeprecated"
+        ]
+      },
+      "CatalogTemplateTag": {
+        "type": "object",
+        "description": "One deployable image of a version.",
+        "required": [
+          "templateId",
+          "name",
+          "image",
+          "channel"
+        ],
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "description": "Deploy with this; it resolves at `GET /v2/templates/{id}`.",
+            "examples": [
+              "opvzatg7kb"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "ROCm 6.4.4 · Ubuntu 24.04 · 1.6.0-2.7.1"
+            ]
+          },
+          "image": {
+            "type": "string",
+            "examples": [
+              "runpod/rocm:1.6.0-rocm644-ubuntu2404-py312-pytorch271"
+            ]
+          },
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogTemplateTagChannel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CatalogTemplateVersion": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "name",
+          "changelog",
+          "channel",
+          "deprecatedAt",
+          "createdAt",
+          "tags"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "examples": [
+              "cmv9r2to100diufgzw2zvmr30"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "examples": [
+              "2.7.1"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "examples": [
+              "ROCm"
+            ]
+          },
+          "changelog": {
+            "type": "string",
+            "description": "Empty when there is none.",
+            "examples": [
+              "Template 1.6.0: ROCm 6.4.4 and PyTorch 2.7.1."
+            ]
+          },
+          "channel": {
+            "description": "Null once a newer version takes the channel.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatalogTemplateChannel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deprecatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "examples": [
+              null
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "examples": [
+              "2026-10-15T16:25:39Z"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogTemplateTag"
+            }
+          }
+        }
+      },
+      "CatalogTemplateDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CatalogTemplate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "versions"
+            ],
+            "properties": {
+              "versions": {
+                "type": "array",
+                "description": "A versioned line's versions, newest first, deprecated ones included. Empty for `SINGLE`.",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogTemplateVersion"
+                }
+              }
+            }
+          }
+        ]
+      },
       "CpuProduct": {
         "type": "string",
         "description": "CPU catalog product availability context. Availability is product-specific, so this is required whenever availability is requested.",
@@ -6576,6 +8390,7 @@
           "group",
           "vcpu",
           "ramGbPerVcpu",
+          "maxContainerDiskGbPerVcpu",
           "price"
         ],
         "properties": {
@@ -6627,6 +8442,13 @@
             "description": "GB of RAM allocated per vCPU. Multiply by the chosen vCPU\ncount (within `vcpu.min`..`vcpu.max`) to get the total RAM\nfor an instance of this flavor. May be fractional.\n",
             "examples": [
               2.5
+            ]
+          },
+          "maxContainerDiskGbPerVcpu": {
+            "type": "integer",
+            "description": "Largest container disk in GB allowed per vCPU. Multiply by the\nchosen vCPU count (within `vcpu.min`..`vcpu.max`) to get the\nbiggest container disk this flavor accepts, and raise the vCPU\ncount to raise that ceiling. An endpoint listing several CPU\nconfigurations is held to the smallest of those products.\nApplies to every CPU workload —\npods and serverless endpoints alike — on create and on update.\nAttaching a network volume does not lift it; network volume\ncapacity is separate from container disk.\n",
+            "examples": [
+              15
             ]
           },
           "price": {
@@ -7501,7 +9323,9 @@
           {
             "type": "object",
             "required": [
-              "podId"
+              "podId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "podId": {
@@ -7509,6 +9333,23 @@
                 "description": "The pod this record bills. When the podId filter is set every record carries that id; otherwise one record is emitted per pod per bucket.\n",
                 "examples": [
                   "pod_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Compute time billed for the pod in the bucket, in milliseconds.",
+                "examples": [
+                  43200000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest container disk size billed for the pod in the bucket, in GB; the pod volume is not included. A size, not usage: it does not grow with the length of the bucket.\n",
+                "examples": [
+                  50
                 ]
               }
             }
@@ -7569,7 +9410,9 @@
           {
             "type": "object",
             "required": [
-              "serverlessId"
+              "serverlessId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "serverlessId": {
@@ -7577,6 +9420,23 @@
                 "description": "The serverless endpoint this record bills. When the serverlessId filter is set every record carries that id; otherwise one record is emitted per serverless endpoint per bucket.\n",
                 "examples": [
                   "ep_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Worker time billed for the endpoint in the bucket, summed across its workers, in milliseconds.\n",
+                "examples": [
+                  3600000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest worker disk size billed for the endpoint in the bucket, in GB. A size, not usage: it does not grow with the length of the bucket or the number of workers.\n",
+                "examples": [
+                  20
                 ]
               }
             }
@@ -7652,7 +9512,9 @@
           {
             "type": "object",
             "required": [
-              "networkVolumeId"
+              "networkVolumeId",
+              "timeBilledMs",
+              "diskSpaceBilledGb"
             ],
             "properties": {
               "networkVolumeId": {
@@ -7660,6 +9522,23 @@
                 "description": "The network volume this record bills. When the networkVolumeId filter is set every record carries that id; otherwise one record is emitted per network volume per bucket.\n",
                 "examples": [
                   "vol_abc123"
+                ]
+              },
+              "timeBilledMs": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Storage time billed for the volume in the bucket, in milliseconds. Volumes are billed hourly, so this is a whole number of hours. While the size stays the same, GB-hours are diskSpaceBilledGb × timeBilledMs / 3,600,000.\n",
+                "examples": [
+                  86400000
+                ]
+              },
+              "diskSpaceBilledGb": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Largest volume size billed in the bucket, in GB. A size, not usage: it does not grow with the length of the bucket.\n",
+                "examples": [
+                  100
                 ]
               }
             }
@@ -7760,6 +9639,13 @@
                   "null"
                 ],
                 "description": "The podId filter applied, if any."
+              },
+              "gpuTypeId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The gpuTypeId filter applied, if any."
               }
             }
           }
@@ -7779,6 +9665,13 @@
                   "null"
                 ],
                 "description": "The serverlessId filter applied, if any."
+              },
+              "gpuTypeId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The gpuTypeId filter applied, if any."
               }
             }
           }
@@ -8115,8 +10008,48 @@
                 "$: additional properties 'bogus' not allowed"
               ]
             ]
+          },
+          "code": {
+            "type": "string",
+            "description": "Machine-readable reason for the error. Absent when there is none.\nRoutes that set it declare which values they send; branch on\n`code`, not on `detail`.\n"
           }
         }
+      },
+      "ConflictCode": {
+        "type": "string",
+        "x-enum-varnames": [
+          "ConflictCodeGpuConcurrencyExceeded",
+          "ConflictCodeHighPerformanceGpuConcurrencyExceeded",
+          "ConflictCodeCpuConcurrencyExceeded",
+          "ConflictCodeInstantClusterNodeLimitExceeded",
+          "ConflictCodeFlashbootEndpointLimitExceeded",
+          "ConflictCodeNetworkVolumeSizeExceeded"
+        ],
+        "enum": [
+          "GPU_CONCURRENCY_EXCEEDED",
+          "HIGH_PERFORMANCE_GPU_CONCURRENCY_EXCEEDED",
+          "CPU_CONCURRENCY_EXCEEDED",
+          "INSTANT_CLUSTER_NODE_LIMIT_EXCEEDED",
+          "FLASHBOOT_ENDPOINT_LIMIT_EXCEEDED",
+          "NETWORK_VOLUME_SIZE_EXCEEDED"
+        ],
+        "description": "Machine-readable reason the request conflicts with the account's\ncurrent state. Branch on this, not on `detail`, whose wording can\nchange. Retrying unchanged does not help; `detail` says what to\nchange.\n\nNew values may be added. Treat a `code` you do not recognize as a\nconflict you cannot resolve automatically.\n"
+      },
+      "ConflictResponse": {
+        "description": "Problem body for a `409`: the standard error fields, plus `code` when\nthe conflict has a machine-readable reason. `code` is absent for the\nother reasons a route answers `409`, such as a pod whose status does\nnot allow the action.\n",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ConflictCode"
+              }
+            }
+          }
+        ]
       },
       "RateLimitHeader": {
         "type": "string",
@@ -11743,11 +13676,11 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "description": "The request carried `queue`, but the account already has as many\nqueued pods as its plan allows. Cancel a queued pod or upgrade the\nplan.\n",
+            "description": "The request conflicts with the account's current state:\n\n* The account is at a usage tier limit on concurrent GPUs or\n  vCPUs, or its plan includes none of that resource. Free capacity\n  or upgrade the plan.\n* The request carried `queue`, but the account already has as many\n  queued pods as its plan allows. Cancel a queued pod or upgrade\n  the plan.\n",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ConflictResponse"
                 }
               }
             }
@@ -12516,11 +14449,11 @@
                 "$ref": "#/components/headers/RateLimit-Policy"
               }
             },
-            "description": "Action not valid for current pod status",
+            "description": "The request conflicts with the pod's or the account's current\nstate:\n\n* The action is not valid for the pod's current status.\n* `start` and `restart` re-admit the pod, so the account's usage\n  tier limits on concurrent GPUs and vCPUs are checked again. Free\n  capacity or upgrade the plan. A `restart` stops the pod before it\n  re-admits it, so a `restart` refused this way leaves the pod\n  stopped rather than running — retry with `start` once there is\n  capacity.\n",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/ConflictResponse"
                 }
               }
             }
@@ -13207,6 +15140,16 @@
           "403": {
             "$ref": "#/components/responses/ForbiddenError"
           },
+          "409": {
+            "description": "The account is at a usage tier limit on concurrent GPUs or on nodes\nper Instant Cluster, or its plan includes none of that resource. Free\ncapacity or upgrade the plan.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            }
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
           },
@@ -13589,7 +15532,8 @@
                                 "volumeId": "2q9m7x4c"
                               }
                             ],
-                            "global": []
+                            "global": [],
+                            "external": []
                           },
                           "timeout": 300000,
                           "flashboot": "OFF",
@@ -13794,7 +15738,8 @@
                             "volumeId": "2q9m7x4c"
                           }
                         ],
-                        "global": []
+                        "global": [],
+                        "external": []
                       },
                       "timeout": 300000,
                       "flashboot": "OFF",
@@ -13849,7 +15794,8 @@
                       "networkVolumes": [],
                       "mounts": {
                         "network": [],
-                        "global": []
+                        "global": [],
+                        "external": []
                       },
                       "timeout": 300000,
                       "flashboot": "OFF",
@@ -13871,6 +15817,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "description": "The account is at a usage tier limit on endpoints with FlashBoot\nenabled, or its plan does not include FlashBoot. Turn FlashBoot off on\nanother endpoint, or upgrade the plan.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
@@ -13995,7 +15951,8 @@
                             "volumeId": "2q9m7x4c"
                           }
                         ],
-                        "global": []
+                        "global": [],
+                        "external": []
                       },
                       "timeout": 300000,
                       "flashboot": "OFF",
@@ -14191,7 +16148,8 @@
                             "volumeId": "2q9m7x4c"
                           }
                         ],
-                        "global": []
+                        "global": [],
+                        "external": []
                       },
                       "timeout": 300000,
                       "flashboot": "OFF",
@@ -14213,6 +16171,16 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequestError"
+          },
+          "409": {
+            "description": "The request turns FlashBoot on, and the account is at a usage tier\nlimit on endpoints with FlashBoot enabled, or its plan does not\ninclude FlashBoot. Turn FlashBoot off on another endpoint, or upgrade\nthe plan.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
@@ -14592,7 +16560,7 @@
                         {
                           "id": "build_abc123",
                           "status": "COMPLETED",
-                          "commitHash": "abc1234",
+                          "commitHash": "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812",
                           "commitMessage": "bump model",
                           "branch": "main",
                           "commitDate": "2026-06-01T12:00:00Z",
@@ -14706,7 +16674,7 @@
                     "value": {
                       "id": "build_abc123",
                       "status": "COMPLETED",
-                      "commitHash": "abc1234",
+                      "commitHash": "9f2c1ab4e7d03b5a6c8e1f20d4a9b7c3e5f60812",
                       "commitMessage": "bump model",
                       "branch": "main",
                       "commitDate": "2026-06-01T12:00:00Z",
@@ -15867,7 +17835,7 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/TemplateReadme"
+            "$ref": "#/components/responses/Readme"
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
@@ -16074,6 +18042,16 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequestError"
+          },
+          "409": {
+            "description": "The requested size is above the account's usage tier limit for network\nvolumes, or its plan includes no network volume storage. Choose a\nsmaller size or upgrade the plan.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
@@ -16282,6 +18260,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "description": "The requested size is above the account's usage tier limit for network\nvolumes, or its plan includes no network volume storage. Choose a\nsmaller size or upgrade the plan.\n",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
@@ -16824,6 +18812,653 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/external-volumes": {
+      "get": {
+        "operationId": "listExternalVolumes",
+        "x-runpod-scope": "volumes:read",
+        "summary": "List external volumes",
+        "x-mint": {
+          "metadata": {
+            "description": "List the external volumes (customer-owned storage) registered to your Runpod account through the REST API, using cursor pagination to retrieve additional results."
+          }
+        },
+        "description": "Returns the external volumes registered to the authenticated account,\ncursor-paginated newest-first; an omitted `limit` defaults to 1000.\nFollow `pagination.nextCursor` until `hasNextPage` is false.\n",
+        "tags": [
+          "External Volumes"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PaginationCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListExternalVolumesResponse"
+                },
+                "examples": {
+                  "externalVolumes": {
+                    "summary": "Successful response",
+                    "value": {
+                      "externalVolumes": [
+                        {
+                          "id": "ext_abc",
+                          "name": "training-data",
+                          "connection": {
+                            "protocol": "S3",
+                            "bucket": "acme-ml",
+                            "endpointUrl": "https://s3.amazonaws.com",
+                            "region": null,
+                            "prefix": "datasets",
+                            "authentication": {
+                              "type": "ACCESS_KEY",
+                              "accessKeyId": "AKIAIOSFODNN7EXAMPLE"
+                            }
+                          },
+                          "createdAt": "2026-10-20T00:00:00Z",
+                          "createdByUserId": "user_123"
+                        }
+                      ],
+                      "pagination": {
+                        "nextCursor": null,
+                        "hasNextPage": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponseTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createExternalVolume",
+        "x-runpod-scope": "secrets:write",
+        "summary": "Register an external volume",
+        "x-mint": {
+          "metadata": {
+            "description": "Register customer-owned storage, such as an S3-compatible bucket, as a Runpod external volume through the REST API so Pods and Serverless workers can mount it."
+          }
+        },
+        "description": "Registers storage you own, such as an S3-compatible bucket, as an\nexternal volume that pods and serverless endpoints can mount. Runpod\nchecks that the authentication can read the storage before anything\nis saved; rejected authentication or unreachable storage fails with\n`400`. Runpod never creates, empties or deletes the storage. Requires an organization\naccount whose plan includes external volumes.\n\nReturns `201` with the registered volume, including its assigned\n`id`. The secret access key is never returned.\n",
+        "tags": [
+          "External Volumes"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExternalVolumeRequest"
+              },
+              "examples": {
+                "s3AccessKey": {
+                  "summary": "Amazon S3 bucket with an access key pair",
+                  "value": {
+                    "name": "training-data",
+                    "connection": {
+                      "protocol": "S3",
+                      "bucket": "acme-ml",
+                      "prefix": "datasets",
+                      "authentication": {
+                        "type": "ACCESS_KEY",
+                        "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+                        "secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalVolume"
+                },
+                "examples": {
+                  "externalVolume": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "ext_abc",
+                      "name": "training-data",
+                      "connection": {
+                        "protocol": "S3",
+                        "bucket": "acme-ml",
+                        "endpointUrl": "https://s3.amazonaws.com",
+                        "region": null,
+                        "prefix": "datasets",
+                        "authentication": {
+                          "type": "ACCESS_KEY",
+                          "accessKeyId": "AKIAIOSFODNN7EXAMPLE"
+                        }
+                      },
+                      "createdAt": "2026-10-20T00:00:00Z",
+                      "createdByUserId": "user_123"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/external-volumes/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "External volume identifier",
+          "example": "ext_abc"
+        }
+      ],
+      "get": {
+        "operationId": "getExternalVolume",
+        "x-runpod-scope": "volumes:read",
+        "summary": "Get an external volume",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve a Runpod external volume by its ID through the REST API, including its connection and creation details."
+          }
+        },
+        "description": "Returns a single external volume by ID.",
+        "tags": [
+          "External Volumes"
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalVolume"
+                },
+                "examples": {
+                  "externalVolume": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "ext_abc",
+                      "name": "training-data",
+                      "connection": {
+                        "protocol": "S3",
+                        "bucket": "acme-ml",
+                        "endpointUrl": "https://s3.amazonaws.com",
+                        "region": null,
+                        "prefix": "datasets",
+                        "authentication": {
+                          "type": "ACCESS_KEY",
+                          "accessKeyId": "AKIAIOSFODNN7EXAMPLE"
+                        }
+                      },
+                      "createdAt": "2026-10-20T00:00:00Z",
+                      "createdByUserId": "user_123"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateExternalVolume",
+        "x-runpod-scope": "volumes:write",
+        "summary": "Update an external volume",
+        "x-mint": {
+          "metadata": {
+            "description": "Rename a Runpod external volume by ID through the REST API, updating its name while leaving its connection unchanged."
+          }
+        },
+        "description": "Updates mutable fields on an external volume. Only provided fields are\nchanged. The connection is fixed at registration.\n",
+        "tags": [
+          "External Volumes"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExternalVolumeRequest"
+              },
+              "examples": {
+                "renameExternalVolume": {
+                  "summary": "Rename external volume",
+                  "value": {
+                    "name": "renamed-volume"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalVolume"
+                },
+                "examples": {
+                  "externalVolume": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "ext_abc",
+                      "name": "renamed-volume",
+                      "connection": {
+                        "protocol": "S3",
+                        "bucket": "acme-ml",
+                        "endpointUrl": "https://s3.amazonaws.com",
+                        "region": null,
+                        "prefix": "datasets",
+                        "authentication": {
+                          "type": "ACCESS_KEY",
+                          "accessKeyId": "AKIAIOSFODNN7EXAMPLE"
+                        }
+                      },
+                      "createdAt": "2026-10-20T00:00:00Z",
+                      "createdByUserId": "user_123"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteExternalVolume",
+        "x-runpod-scope": "volumes:write",
+        "summary": "Unregister an external volume",
+        "x-mint": {
+          "metadata": {
+            "description": "Unregister a Runpod external volume through the REST API after removing Pod and Serverless attachments; the storage and its data are left untouched."
+          }
+        },
+        "description": "Unregisters an external volume. The storage and its data are left\nuntouched. Fails with `409` while the volume is still mounted:\nterminate every pod that mounts it (stopped pods count) and detach it\nfrom every serverless endpoint first. Nothing is detached or\nterminated on your behalf.\n",
+        "tags": [
+          "External Volumes"
+        ],
+        "responses": {
+          "204": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Deleted. Response has no body."
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "The volume is still mounted by a pod or serverless endpoint.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/external-volumes/{id}/authentication": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "External volume identifier",
+          "example": "ext_abc"
+        }
+      ],
+      "put": {
+        "operationId": "updateExternalVolumeAuthentication",
+        "x-runpod-scope": "secrets:write",
+        "summary": "Replace an external volume's authentication",
+        "x-mint": {
+          "metadata": {
+            "description": "Replace the authentication Runpod uses to reach an external volume's storage through the REST API, checked against the storage before it is saved."
+          }
+        },
+        "description": "Replaces the volume's whole `authentication`, including its `type`.\nThe new authentication is checked against the storage first; on\nfailure the stored authentication is unchanged and the request fails\nwith `400`. Pods and serverless workers started afterwards use the new\nauthentication; running ones keep the old one until they restart.\n",
+        "tags": [
+          "External Volumes"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExternalVolumeAuthenticationRequest"
+              },
+              "examples": {
+                "accessKey": {
+                  "summary": "Replace the access key pair",
+                  "value": {
+                    "protocol": "S3",
+                    "authentication": {
+                      "type": "ACCESS_KEY",
+                      "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+                      "secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalVolume"
+                },
+                "examples": {
+                  "externalVolume": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "ext_abc",
+                      "name": "training-data",
+                      "connection": {
+                        "protocol": "S3",
+                        "bucket": "acme-ml",
+                        "endpointUrl": "https://s3.amazonaws.com",
+                        "region": null,
+                        "prefix": "datasets",
+                        "authentication": {
+                          "type": "ACCESS_KEY",
+                          "accessKeyId": "AKIAIOSFODNN7EXAMPLE"
+                        }
+                      },
+                      "createdAt": "2026-10-20T00:00:00Z",
+                      "createdByUserId": "user_123"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequestsError"
@@ -17544,6 +20179,12 @@
           },
           {
             "$ref": "#/components/parameters/MinCudaVersionFilter"
+          },
+          {
+            "$ref": "#/components/parameters/MinVcpuCountPerGpuFilter"
+          },
+          {
+            "$ref": "#/components/parameters/MinRamPerGpuFilter"
           }
         ],
         "responses": {
@@ -17676,6 +20317,12 @@
           },
           {
             "$ref": "#/components/parameters/MinCudaVersionFilter"
+          },
+          {
+            "$ref": "#/components/parameters/MinVcpuCountPerGpuFilter"
+          },
+          {
+            "$ref": "#/components/parameters/MinRamPerGpuFilter"
           }
         ],
         "responses": {
@@ -17816,6 +20463,7 @@
                             "max": 32
                           },
                           "ramGbPerVcpu": 2.5,
+                          "maxContainerDiskGbPerVcpu": 10,
                           "price": {
                             "securePerVcpu": 0.04,
                             "serverlessPerVcpu": 0.03
@@ -17930,6 +20578,7 @@
                         "max": 32
                       },
                       "ramGbPerVcpu": 2.5,
+                      "maxContainerDiskGbPerVcpu": 10,
                       "price": {
                         "securePerVcpu": 0.04,
                         "serverlessPerVcpu": 0.03
@@ -18300,10 +20949,10 @@
         "summary": "List public templates",
         "x-mint": {
           "metadata": {
-            "description": "List Runpod public templates by official, verified, or community source and inspect reusable Pod and Serverless configurations."
+            "description": "Search Runpod public templates by official, verified, or community source and inspect reusable Pod and Serverless configurations."
           }
         },
-        "description": "Returns the public template catalog. `source` selects which slice:\n`official` (the default) is Runpod-curated templates, `verified` is\ncommunity templates Runpod has verified, and `community` is everything\nelse other users have shared publicly. Both pod and serverless\ntemplates appear — use each entry's `serverless` flag to tell them\napart. `registry` is always null for templates you don't own. Your own\ntemplates (public or private) are managed under `/v2/templates`; fetch\nany individual template — catalog or owned — via `/v2/templates/{id}`.\n\nAt most 100 templates are returned. Cursor pagination is not yet\nsupported here; `pagination` is always the exhausted marker\n(`nextCursor: null`, `hasNextPage: false`).\n",
+        "description": "Returns the public template catalog. `source` selects which slice:\n`official` (the default) is Runpod-curated templates, `verified` is\ncommunity templates Runpod has verified, and `community` is everything\nelse other users have shared publicly. Both pod and serverless\ntemplates appear — use each entry's `serverless` flag to tell them\napart. `registry` is always null for templates you don't own. Your own\ntemplates (public or private) are managed under `/v2/templates`; fetch\nany individual template — catalog or owned — via `/v2/templates/{id}`.\n\nA versioned template line appears as its current tags: each is a\ndeployable template of its own.\n\nWithout `search`, templates are ordered most deployed first: by the number\nof unique users who deployed them.\n",
         "tags": [
           "Catalog"
         ],
@@ -18323,6 +20972,54 @@
             },
             "description": "Which slice of the catalog to return: `official` for\nRunpod-curated templates (default), `verified` for\nRunpod-verified community templates, or `community` for all other\npublicly shared templates.\n",
             "example": "official"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogSearchQuery"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Only return standalone (`SINGLE`) or versioned (`VERSIONED`) templates. Omit for both.",
+            "schema": {
+              "$ref": "#/components/schemas/CatalogTemplateType"
+            },
+            "example": "VERSIONED"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogProducts"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogMinReliability"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "Only return templates in this category.",
+            "schema": {
+              "$ref": "#/components/schemas/TemplateCategory"
+            },
+            "example": "NVIDIA"
+          },
+          {
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to `RELEVANCE` when `search` is set and `POPULAR` otherwise. `RELEVANCE` without `search` is rejected with 400.",
+            "schema": {
+              "$ref": "#/components/schemas/CatalogOrderBy"
+            },
+            "example": "POPULAR"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogOrderDirection"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationLimit"
           }
         ],
         "responses": {
@@ -18339,7 +21036,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TemplateList"
+                  "$ref": "#/components/schemas/ListCatalogTemplatesResponse"
                 },
                 "examples": {
                   "templates": {
@@ -18364,7 +21061,33 @@
                           "category": "NVIDIA",
                           "startSsh": true,
                           "startJupyter": true,
-                          "allowedCudaVersions": []
+                          "allowedCudaVersions": [],
+                          "type": "SINGLE",
+                          "versionedTemplateId": null,
+                          "currentVersion": null,
+                          "official": true,
+                          "verified": false,
+                          "products": [
+                            "POD"
+                          ],
+                          "health": {
+                            "tier": "VERIFIED",
+                            "reliability": 0.99,
+                            "computedAt": "2026-11-04T06:00:00Z"
+                          },
+                          "gpuCompatibility": {
+                            "recommendedGpuTypeIds": [],
+                            "incompatibleGpuTypeIds": [],
+                            "minVramInGb": null,
+                            "allowedCudaVersions": [],
+                            "minCudaVersion": null
+                          },
+                          "stats": {
+                            "deployers": 1840,
+                            "deployersLast30Days": 211
+                          },
+                          "createdAt": "2025-06-02T00:00:00Z",
+                          "updatedAt": "2025-07-10T00:00:00Z"
                         }
                       ],
                       "pagination": {
@@ -18377,11 +21100,20 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponseTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequestsError"
@@ -18428,13 +21160,973 @@
             "description": "Retrieve the Markdown README of a public Runpod template, with setup and usage instructions."
           }
         },
-        "description": "Returns the README of a public catalog template as raw Markdown.\nOnly public templates are served. Returns `404` when the template does\nnot exist, is not public, or has no README. Use\n`GET /v2/templates/{id}/readme` for your private templates.\n",
+        "description": "Returns the README of a public catalog template as raw Markdown.\n`id` is a template ID, a versioned tag's ID or a versioned line's\n`versionedTemplateId`. A line returns its own README, or its current\ntag's when it has none. Only public templates are served. Returns\n`404` when the template does not exist, is not public, or has no\nREADME. Use `GET /v2/templates/{id}/readme` for your private\ntemplates.\n",
         "tags": [
           "Catalog"
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/TemplateReadme"
+            "$ref": "#/components/responses/Readme"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/templates/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "A template ID from `GET /v2/catalog/templates`, a versioned line's ID, or any of its tags' IDs.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "opvzatg7kb"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogTemplate",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a public template",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve a Runpod public template with its health, deploy stats and, for a versioned line, every version and tag."
+          }
+        },
+        "description": "Returns one public template. This covers every public template,\nincluding ones the list leaves out: your own, and ones below the\nlist's quality bar.\n\nFor a versioned line, `versions` lists every version with its tags.\nThe top-level fields are the requested tag's when you ask by tag ID,\nand the first current tag's when you ask by line ID. A line ID\nresolves only while the line has a current tag; its published tags\nresolve regardless, with `currentVersion` null when nothing is\ncurrent.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogTemplateDetail"
+                },
+                "examples": {
+                  "versioned": {
+                    "summary": "A versioned template line",
+                    "value": {
+                      "id": "opvzatg7kb",
+                      "name": "ROCm",
+                      "image": "runpod/rocm:1.6.0-rocm644-ubuntu2404-py312-pytorch271",
+                      "args": "",
+                      "disk": 50,
+                      "mounts": {},
+                      "ports": [
+                        "8888/http",
+                        "22/tcp"
+                      ],
+                      "env": {},
+                      "registry": null,
+                      "serverless": false,
+                      "public": true,
+                      "category": "AMD",
+                      "startSsh": true,
+                      "startJupyter": true,
+                      "allowedCudaVersions": [],
+                      "type": "VERSIONED",
+                      "versionedTemplateId": "cmv9r2rer000vbcnlha8hwf9c",
+                      "currentVersion": "2.7.1",
+                      "official": true,
+                      "verified": false,
+                      "products": [
+                        "POD"
+                      ],
+                      "health": {
+                        "tier": "VERIFIED",
+                        "reliability": 0.99,
+                        "computedAt": "2026-11-04T06:00:00Z"
+                      },
+                      "gpuCompatibility": {
+                        "recommendedGpuTypeIds": [],
+                        "incompatibleGpuTypeIds": [],
+                        "minVramInGb": null,
+                        "allowedCudaVersions": [],
+                        "minCudaVersion": null
+                      },
+                      "stats": {
+                        "deployers": 1840,
+                        "deployersLast30Days": 211
+                      },
+                      "createdAt": "2026-10-15T16:25:38Z",
+                      "updatedAt": "2026-10-30T18:19:02Z",
+                      "versions": [
+                        {
+                          "id": "cmv9r2to100diufgzw2zvmr30",
+                          "version": "2.7.1",
+                          "name": "ROCm",
+                          "changelog": "Template 1.6.0: ROCm 6.4.4 and PyTorch 2.7.1.",
+                          "channel": "CURRENT",
+                          "deprecatedAt": null,
+                          "createdAt": "2026-10-15T16:25:39Z",
+                          "tags": [
+                            {
+                              "templateId": "opvzatg7kb",
+                              "name": "ROCm 6.4.4 · Ubuntu 24.04 · 1.6.0-2.7.1",
+                              "image": "runpod/rocm:1.6.0-rocm644-ubuntu2404-py312-pytorch271",
+                              "channel": "CURRENT"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/skills": {
+      "get": {
+        "operationId": "listCatalogSkills",
+        "x-runpod-scope": "catalog:read",
+        "x-runpod-strict-query": true,
+        "summary": "List skills",
+        "x-mint": {
+          "metadata": {
+            "description": "Search Runpod skills: step-by-step guides an agent follows to set up a workload on Runpod, such as ComfyUI on a pod."
+          }
+        },
+        "description": "Returns skills: step-by-step guides, published by Runpod, that an\nagent follows to set up a workload. Each skill has a README and one\nor more variants; open one with `GET /v2/catalog/skills/{id}`.\n\nWithout `search`, skills are ordered most recently updated first.\n`minReliability`, `product` and `category` don't apply to skills and\nare rejected with 422, as is any other undeclared parameter.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogSearchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTags"
+          },
+          {
+            "name": "mcpSupport",
+            "in": "query",
+            "required": false,
+            "description": "Only return skills with one of these MCP support levels. Comma-separated. Skills that don't state one are excluded when this is set.",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CatalogSkillMcpSupport"
+              }
+            },
+            "example": [
+              "FULL",
+              "PARTIAL"
+            ]
+          },
+          {
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to `RELEVANCE` when `search` is set and `UPDATED` otherwise. `RELEVANCE` without `search` is rejected with 400.",
+            "schema": {
+              "$ref": "#/components/schemas/CatalogSkillOrderBy"
+            },
+            "example": "UPDATED"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogOrderDirection"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListCatalogSkillsResponse"
+                },
+                "examples": {
+                  "skills": {
+                    "summary": "Successful response",
+                    "value": {
+                      "skills": [
+                        {
+                          "id": "02-comfyui-pod",
+                          "name": "ComfyUI server on a pod",
+                          "description": "Provisions a GPU pod, gets ComfyUI running with a checkpoint and the default text-to-image workflow, and returns a proxy URL for the web UI.",
+                          "tags": [
+                            "comfyui",
+                            "image-generation",
+                            "pod"
+                          ],
+                          "mcpSupport": "PARTIAL",
+                          "official": true,
+                          "sourceUrl": "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/README.md",
+                          "createdAt": "2026-07-14T21:20:11Z",
+                          "updatedAt": "2026-10-13T14:51:26Z"
+                        }
+                      ],
+                      "pagination": {
+                        "nextCursor": null,
+                        "hasNextPage": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponseTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/skills/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Skill ID, as returned by `GET /v2/catalog/skills`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "02-comfyui-pod"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogSkill",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a skill",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve a Runpod skill with its variants, the default marked, and the skills it relies on."
+          }
+        },
+        "description": "Returns one skill with its variants. Read the README at\n`GET /v2/catalog/skills/{id}/readme` and a variant at\n`GET /v2/catalog/skills/{id}/variants/{variantId}`.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSkillDetail"
+                },
+                "examples": {
+                  "skill": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "02-comfyui-pod",
+                      "name": "ComfyUI server on a pod",
+                      "description": "Provisions a GPU pod, gets ComfyUI running with a checkpoint and the default text-to-image workflow, and returns a proxy URL for the web UI.",
+                      "tags": [
+                        "comfyui",
+                        "image-generation",
+                        "pod"
+                      ],
+                      "mcpSupport": "PARTIAL",
+                      "official": true,
+                      "sourceUrl": "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/README.md",
+                      "createdAt": "2026-07-14T21:20:11Z",
+                      "updatedAt": "2026-10-13T14:51:26Z",
+                      "variants": [
+                        {
+                          "id": "variant-a-from-scratch",
+                          "name": "From scratch",
+                          "description": "Install ComfyUI yourself on a PyTorch template. Pick this for custom versions or nodes.",
+                          "default": false,
+                          "sourceUrl": "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/variant-a-from-scratch.md"
+                        },
+                        {
+                          "id": "variant-b-prebuilt",
+                          "name": "Prebuilt official image",
+                          "description": "Deploy Runpod's official ComfyUI image. Least effort, most reliable.",
+                          "default": true,
+                          "sourceUrl": "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod/golden-paths/02-comfyui-pod/variant-b-prebuilt.md"
+                        }
+                      ],
+                      "supplementalSkills": [
+                        {
+                          "name": "Storage",
+                          "url": "https://raw.githubusercontent.com/runpod/runpod-plugins-official/main/plugins/runpod/skills/runpod-usage/reference/storage.md"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/skills/{id}/readme": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Skill ID, as returned by `GET /v2/catalog/skills`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "02-comfyui-pod"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogSkillReadme",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a skill README",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve the Markdown README of a Runpod skill for an agent to follow."
+          }
+        },
+        "description": "Returns the skill's README as raw Markdown. Returns `404` when the\nskill does not exist or its README has not been synced yet.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Readme"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/skills/{id}/variants/{variantId}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Skill ID, as returned by `GET /v2/catalog/skills`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "02-comfyui-pod"
+        },
+        {
+          "name": "variantId",
+          "in": "path",
+          "required": true,
+          "description": "Variant ID, as returned by `GET /v2/catalog/skills/{id}`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "variant-b-prebuilt"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogSkillVariant",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a skill variant",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve one variant of a Runpod skill as Markdown."
+          }
+        },
+        "description": "Returns one variant of a skill as raw Markdown. Returns `404` when\nthe skill or variant does not exist or the variant has not been\nsynced yet.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SkillVariant"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/repos": {
+      "get": {
+        "operationId": "listCatalogRepos",
+        "x-runpod-scope": "catalog:read",
+        "x-runpod-strict-query": true,
+        "summary": "List Hub repos",
+        "x-mint": {
+          "metadata": {
+            "description": "Search Runpod Hub repos: GitHub repositories Runpod builds into deployable images, with reliability scores and deploy counts."
+          }
+        },
+        "description": "Returns Hub repos: GitHub repositories Runpod builds into images you\ncan deploy. Open one with `GET /v2/catalog/repos/{id}` for its listed\nrelease and deploy defaults.\n\nWithout `search`, repos are ordered most deployed first.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CatalogSearchQuery"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogProducts"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogMinReliability"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogCategory"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogTags"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "`official` returns repos Runpod publishes (see `official` on the repo). `community` returns the rest. Omit for all.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "official",
+                "community"
+              ],
+              "x-enum-varnames": [
+                "CatalogRepoSourceOfficial",
+                "CatalogRepoSourceCommunity"
+              ]
+            },
+            "example": "official"
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "description": "Only return repos from this GitHub owner, matched exactly and case-insensitively.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "example": "runpod-workers"
+          },
+          {
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to `RELEVANCE` when `search` is set and `POPULAR` otherwise. `RELEVANCE` without `search` is rejected with 400.",
+            "schema": {
+              "$ref": "#/components/schemas/CatalogOrderBy"
+            },
+            "example": "POPULAR"
+          },
+          {
+            "$ref": "#/components/parameters/CatalogOrderDirection"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PaginationLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListCatalogReposResponse"
+                },
+                "examples": {
+                  "repos": {
+                    "summary": "Successful response",
+                    "value": {
+                      "repos": [
+                        {
+                          "id": "cm862p99s000008ilegk86af6",
+                          "name": "ComfyUI",
+                          "description": "ComfyUI as a serverless API.",
+                          "products": [
+                            "SERVERLESS"
+                          ],
+                          "category": "image",
+                          "tags": [
+                            "comfyui"
+                          ],
+                          "official": true,
+                          "repository": {
+                            "owner": "runpod-workers",
+                            "name": "worker-comfyui",
+                            "url": "https://github.com/runpod-workers/worker-comfyui",
+                            "ownerAvatarUrl": "https://avatars.githubusercontent.com/u/123456?v=4"
+                          },
+                          "health": {
+                            "tier": "VERIFIED",
+                            "reliability": 0.97,
+                            "computedAt": "2026-11-04T06:00:00Z"
+                          },
+                          "stats": {
+                            "deploys": 41210,
+                            "stars": 812,
+                            "views": 190455
+                          },
+                          "latestRelease": {
+                            "id": "cm8a1b2c3000108l4d5e6f7g8",
+                            "tag": "v5.4.1",
+                            "releasedAt": "2026-10-28T00:00:00Z",
+                            "image": "runpod/worker-comfyui:5.4.1-base",
+                            "deployable": true
+                          },
+                          "createdAt": "2025-03-01T00:00:00Z",
+                          "updatedAt": "2026-10-28T00:00:00Z"
+                        }
+                      ],
+                      "pagination": {
+                        "nextCursor": null,
+                        "hasNextPage": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ResponseTooLargeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntityError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/repos/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Repo ID, as returned by `GET /v2/catalog/repos`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "cm862p99s000008ilegk86af6"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogRepo",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a Hub repo",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve a Runpod Hub repo with its listed release and the defaults it deploys with."
+          }
+        },
+        "description": "Returns one repo with its listed release, including the GPUs, disk\nand environment variables the release deploys with. Read the README\nat `GET /v2/catalog/repos/{id}/readme`.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogRepoDetail"
+                },
+                "examples": {
+                  "repo": {
+                    "summary": "Successful response",
+                    "value": {
+                      "id": "cm862p99s000008ilegk86af6",
+                      "name": "ComfyUI",
+                      "description": "ComfyUI as a serverless API.",
+                      "products": [
+                        "SERVERLESS"
+                      ],
+                      "category": "image",
+                      "tags": [
+                        "comfyui"
+                      ],
+                      "official": true,
+                      "repository": {
+                        "owner": "runpod-workers",
+                        "name": "worker-comfyui",
+                        "url": "https://github.com/runpod-workers/worker-comfyui",
+                        "ownerAvatarUrl": "https://avatars.githubusercontent.com/u/123456?v=4"
+                      },
+                      "health": {
+                        "tier": "VERIFIED",
+                        "reliability": 0.97,
+                        "computedAt": "2026-11-04T06:00:00Z"
+                      },
+                      "stats": {
+                        "deploys": 41210,
+                        "stars": 812,
+                        "views": 190455
+                      },
+                      "license": "MIT",
+                      "latestRelease": {
+                        "id": "cm8a1b2c3000108l4d5e6f7g8",
+                        "tag": "v5.4.1",
+                        "releasedAt": "2026-10-28T00:00:00Z",
+                        "image": "runpod/worker-comfyui:5.4.1-base",
+                        "deployable": true,
+                        "name": "v5.4.1",
+                        "notes": "Adds Flux.2 support.",
+                        "deploy": {
+                          "computeType": "GPU",
+                          "endpointType": "QUEUE",
+                          "cpu": null,
+                          "gpuTypeIds": [
+                            "NVIDIA GeForce RTX 4090",
+                            "NVIDIA L4"
+                          ],
+                          "gpuCount": 1,
+                          "containerDiskInGb": 20,
+                          "gpuCompatibility": {
+                            "recommendedGpuTypeIds": [
+                              "NVIDIA GeForce RTX 4090",
+                              "NVIDIA L4"
+                            ],
+                            "incompatibleGpuTypeIds": [],
+                            "minVramInGb": null,
+                            "allowedCudaVersions": [
+                              "12.8",
+                              "12.9"
+                            ],
+                            "minCudaVersion": null
+                          },
+                          "volume": null,
+                          "env": [
+                            {
+                              "key": "COMFY_LOG_LEVEL",
+                              "default": "DEBUG",
+                              "description": "Log level for ComfyUI.",
+                              "required": false
+                            }
+                          ]
+                        }
+                      },
+                      "createdAt": "2025-03-01T00:00:00Z",
+                      "updatedAt": "2026-10-28T00:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequestsError"
+          },
+          "default": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/catalog/repos/{id}/readme": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Repo ID, as returned by `GET /v2/catalog/repos`.",
+          "schema": {
+            "type": "string"
+          },
+          "example": "cm862p99s000008ilegk86af6"
+        }
+      ],
+      "get": {
+        "operationId": "getCatalogRepoReadme",
+        "x-runpod-scope": "catalog:read",
+        "summary": "Get a Hub repo README",
+        "x-mint": {
+          "metadata": {
+            "description": "Retrieve the Markdown README of a Runpod Hub repo's listed release."
+          }
+        },
+        "description": "Returns the README of the repo's listed release as raw Markdown.\nReturns `404` when the repo does not exist or its release has no\nREADME.\n",
+        "tags": [
+          "Catalog"
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Readme"
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedError"
@@ -20370,7 +24062,7 @@
             "description": "Retrieve time-bucketed billing details for one or all Runpod Pods, including GPU, CPU, disk, total costs, and query metadata."
           }
         },
-        "description": "Returns pod-only billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use podId to narrow the response to one GPU or CPU pod; without it, records are emitted per pod per bucket. Each record includes podId, GPU, CPU, disk, and total amounts, while metadata echoes the resolved query and totals across the pod records. Use listBilling when you need aggregate spend across every billable resource family.\n",
+        "description": "Returns pod-only billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use podId to narrow the response to one GPU or CPU pod; without it, records are emitted per pod per bucket; gpuTypeId narrows it to one GPU type. Each record includes podId, GPU, CPU, disk, and total amounts, plus the time and disk size billed, while metadata echoes the resolved query and totals across the pod records. Use listBilling when you need aggregate spend across every billable resource family.\n",
         "tags": [
           "Billing"
         ],
@@ -20396,6 +24088,9 @@
               "type": "string"
             },
             "example": "pod_abc123"
+          },
+          {
+            "$ref": "#/components/parameters/BillingGpuTypeId"
           }
         ],
         "responses": {
@@ -20426,7 +24121,9 @@
                           "totalAmount": 12.34,
                           "gpuAmount": 11.1,
                           "cpuAmount": 0,
-                          "diskAmount": 1.24
+                          "diskAmount": 1.24,
+                          "timeBilledMs": 43200000,
+                          "diskSpaceBilledGb": 50
                         }
                       ],
                       "metadata": {
@@ -20491,7 +24188,7 @@
             "description": "Retrieve time-bucketed billing history for one or all Runpod Serverless endpoints, including compute, disk, platform, and total costs."
           }
         },
-        "description": "Returns serverless endpoint billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use serverlessId to filter to one endpoint; without it, records are emitted per serverless endpoint per bucket. Each record reports endpoint-level GPU, CPU, disk, and total amounts. This is distinct from pod billing, which covers standalone GPU and CPU pod costs rather than serverless endpoint workloads.\n",
+        "description": "Returns serverless endpoint billing detail for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use serverlessId to filter to one endpoint; without it, records are emitted per serverless endpoint per bucket; gpuTypeId narrows it to one GPU type. Each record reports endpoint-level GPU, CPU, disk, and total amounts, plus the worker time and disk size billed. This is distinct from pod billing, which covers standalone GPU and CPU pod costs rather than serverless endpoint workloads.\n",
         "tags": [
           "Billing"
         ],
@@ -20517,6 +24214,9 @@
               "type": "string"
             },
             "example": "jpnw0v75y3qoql"
+          },
+          {
+            "$ref": "#/components/parameters/BillingGpuTypeId"
           }
         ],
         "responses": {
@@ -20548,7 +24248,9 @@
                           "gpuAmount": 8.5,
                           "cpuAmount": 0,
                           "diskAmount": 0.4,
-                          "feeAmount": 0
+                          "feeAmount": 0,
+                          "timeBilledMs": 3600000,
+                          "diskSpaceBilledGb": 20
                         }
                       ],
                       "metadata": {
@@ -20716,7 +24418,7 @@
             "description": "Retrieve time-bucketed billing history for one or all Runpod network volumes, including storage tiers, totals, and query metadata."
           }
         },
-        "description": "Returns network volume billing history for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use networkVolumeId to filter to one volume; without it, records are emitted per volume per bucket. Each record includes standard storage, high-performance storage, and total amounts, while metadata reports the resolved query, distinct volume count, and totals across the returned records.\n",
+        "description": "Returns network volume billing history for the authenticated user, split into time buckets by startTime/endTime with bucketSize or by lastN recent buckets. Use networkVolumeId to filter to one volume; without it, records are emitted per volume per bucket. Each record includes standard storage, high-performance storage, and total amounts, plus the storage time and volume size billed, while metadata reports the resolved query, distinct volume count, and totals across the returned records.\n",
         "tags": [
           "Billing"
         ],
@@ -20771,7 +24473,9 @@
                           "networkVolumeId": "2q9m7x4c",
                           "totalAmount": 5.79,
                           "standardAmount": 0,
-                          "highPerformanceAmount": 5.79
+                          "highPerformanceAmount": 5.79,
+                          "timeBilledMs": 86400000,
+                          "diskSpaceBilledGb": 100
                         }
                       ],
                       "metadata": {
