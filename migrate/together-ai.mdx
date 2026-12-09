@@ -34,7 +34,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 | Per-token, per-megapixel, per-second serverless billing | Public Endpoints bill per token or per output. Serverless bills [per second of worker time](/serverless/pricing). | The unit changes for anything you host yourself. See [What works differently](#what-works-differently). |
 | Per-minute billing per ready replica | Per-second billing from worker start to worker stop | Runpod bills model load time and the idle timeout window. Together doesn't bill provisioning or cold-start time. |
 | Reserved capacity, provisioned throughput | Active workers, and custom pricing through sales | |
-| Prepaid credits, cut-off at zero balance | Prepaid credits, plus a default [spend limit](/accounts-billing/billing#spending-limits) per hour | |
+| Prepaid credits, cut-off at zero balance | Prepaid credits, plus a default [spend limit](/accounts-billing/billing#spending-limits) per hour and [concurrency limits](/accounts-billing/usage-tiers) set by your usage tier | |
 | `tg` CLI (`together[cli]`) | [`runpodctl`](/runpodctl/overview), and the `rp` CLI for apps written with the Runpod SDK | |
 | `together` Python SDK, `together-ai` TypeScript SDK | The OpenAI SDKs against a Runpod base URL, the [Runpod SDK](/sdk/overview) (`pip install runpod`), and [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk) for the Vercel AI SDK | |
 | Management API at `https://api.together.ai` | [REST API v2](/api-reference-v2/overview) at `https://api.runpod.io/v2` | |
@@ -173,7 +173,7 @@ Install `runpodctl` to create and manage resources from your terminal, and the R
 curl -fsSL https://cli.runpod.net | sudo bash
 runpodctl doctor
 
-# Runpod SDK 2.x for Python 3.10 to 3.14, which includes the rp CLI
+# Runpod SDK 2.x for Python 3.11 to 3.14, which includes the rp CLI
 pip install runpod
 ```
 
@@ -201,7 +201,7 @@ Use this table for every item in your inventory.
 | A fine-tuning job | A GPU Pod, the [fine-tuning Pod](/fine-tune), or `@app.task` in the Runpod SDK (one Pod per call that runs to completion). |
 | A Slurm GPU cluster | [Instant Cluster](/instant-clusters/slurm-clusters) with managed Slurm. |
 | A Kubernetes GPU cluster used for distributed training | Instant Cluster with [PyTorch](/instant-clusters/pytorch) or Slurm. |
-| A Kubernetes GPU cluster used for serving | Serverless endpoints, or an Instant Cluster with [Ray and vLLM](/instant-clusters/ray-vllm) for models that span nodes. |
+| A Kubernetes GPU cluster used for serving | Serverless endpoints, or an Instant Cluster with [Ray, vLLM, and LiteLLM](/instant-clusters/ray-litellm) for models that span nodes. |
 | A code sandbox | A Pod. |
 
 ### Model map for Public Endpoints
@@ -1157,7 +1157,7 @@ Migrate this project from Together AI to Runpod using the runpod-cloud-migrate s
 
 **Tool calls come back as plain text.** Tool calling isn't enabled for the model, or the parser doesn't match the model's format. Set `ENABLE_AUTO_TOOL_CHOICE=true` and the `TOOL_CALL_PARSER` for your model family from [Configure vLLM to work with your model](/serverless/vllm/configuration#model-specific-configurations).
 
-**Workers fail to start or run out of memory.** The model plus its KV cache doesn't fit on the GPU you chose. Together selected hardware for you, and on Runpod this is your decision. Lower `MAX_MODEL_LEN`, lower `GPU_MEMORY_UTILIZATION`, use a quantized repository, or move to a larger GPU pool. For models that take longer than the default 420 seconds to load, raise `RUNPOD_INIT_TIMEOUT`.
+**Workers fail to start or run out of memory.** The model plus its KV cache doesn't fit on the GPU you chose. Together selected hardware for you, and on Runpod this is your decision. Lower `MAX_MODEL_LEN`, lower `GPU_MEMORY_UTILIZATION`, use a quantized repository, or move to a larger GPU pool. For models that take longer to load, raise the [Initialization timeout](/serverless/endpoints/endpoint-configurations#initialization-timeout).
 
 **The endpoint stays at zero workers.** The GPU pool may be out of stock in the endpoint's data centers, or the endpoint's CUDA version constraint may exclude the machines that have stock. Add more pools, remove data center restrictions, and check the endpoint's CUDA settings. A cached model that isn't on any host yet also delays the first worker while it downloads, which shows up as a job sitting in the queue.
 
