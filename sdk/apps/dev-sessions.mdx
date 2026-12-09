@@ -73,12 +73,24 @@ Bytes, custom objects such as NumPy arrays or tensors, circular references, and 
 
 ### Spawned tasks
 
-Calling `.spawn()` on a task returns a job that owns its Pod:
+Calling `.spawn()` on a task returns a job that owns its Pod. Like `.remote()`, the job's `wait()` and `cancel()` methods block until they finish, and each has an `.aio` form for async entrypoints:
 
-- `await job.wait(timeout=...)` waits for the result, then tries to terminate the Pod, including when the wait times out or the task fails.
-- `await job.cancel()` abandons the task and terminates its Pod.
+```python
+job = train.spawn(steps=500)  # For a task named train, returns a job immediately
+result = job.wait(timeout=60)  # Blocks for the result, then terminates the Pod
+
+# Inside an async entrypoint:
+job = await train.spawn.aio(steps=500)
+result = await job.wait.aio(timeout=60)
+```
+
+Each job handles its Pod this way:
+
+- `job.wait(timeout=...)` returns the result, then tries to terminate the Pod, including when the wait times out or the task fails.
+- `job.cancel()` abandons the task and terminates its Pod. In async code, use `await job.cancel.aio()`.
 - If you exit without waiting or cancelling, the task keeps running. Tasks can run indefinitely, so detached tasks keep billing until they finish.
-- If the SDK can't delete a task's Pod, it prints a warning and keeps the ID in `job.pod_id`. Check the [Pods page](https://console.runpod.io/pods) and terminate it yourself.
+- `job.pod_id` keeps the Pod's ID after the SDK terminates the Pod, so you can identify the Pod later.
+- If the SDK can't delete a task's Pod, it prints a warning. Call `job.cancel()` to retry the deletion, or terminate the Pod yourself from the [Pods page](https://console.runpod.io/pods).
 
 ## Costs
 

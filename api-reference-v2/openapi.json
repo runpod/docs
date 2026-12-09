@@ -4588,6 +4588,188 @@
           }
         }
       },
+      "PodRestartPolicy": {
+        "type": "string",
+        "description": "What happens when the container's main process exits.\n- `ALWAYS`     — restart after any exit, up to `restarts.max` times (default).\n- `ON_FAILURE` — restart only after a non-zero exit, up to `restarts.max` times.\n- `NEVER`      — never restart. When the container exits and won't be restarted, the pod is stopped, or\nterminated if `restarts.terminateOnExit` is true.\n\nOn most templates PID 1 is a start script, so your own script finishing\ndoesn't exit the container, and exec'd commands never do.\n",
+        "enum": [
+          "ALWAYS",
+          "ON_FAILURE",
+          "NEVER"
+        ]
+      },
+      "PodRestarts": {
+        "type": "object",
+        "required": [
+          "policy",
+          "max",
+          "terminateOnExit",
+          "count",
+          "lastExitCode"
+        ],
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/PodRestartPolicy"
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Maximum number of times the pod is allowed to restart before being stopped (or terminated if `terminateOnExit` is `true`).",
+            "examples": [
+              3
+            ]
+          },
+          "terminateOnExit": {
+            "type": "boolean",
+            "description": "Terminate the pod instead of stopping it when the container exits and won't be restarted. Terminating deletes the pod, its container disk and its volume disk.",
+            "examples": [
+              true
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "readOnly": true,
+            "x-go-type-skip-optional-pointer": true,
+            "x-omitempty": false,
+            "description": "Restarts the host has made under the restart policy since the container was last (re)started.",
+            "examples": [
+              0
+            ]
+          },
+          "lastExitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "readOnly": true,
+            "x-omitempty": false,
+            "description": "Exit code of the container's most recent exit. Kept across stop and start. Null if the container has never exited.",
+            "examples": [
+              0
+            ]
+          }
+        }
+      },
+      "PodRestartsInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "const": "NEVER"
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "max"
+            ],
+            "properties": {
+              "max": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "properties": {
+          "policy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PodRestartPolicy"
+              }
+            ],
+            "default": "ALWAYS"
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Not allowed with `policy: NEVER`. Omit for no cap."
+          },
+          "terminateOnExit": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "PodRestartsPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "if": {
+          "required": [
+            "policy"
+          ],
+          "properties": {
+            "policy": {
+              "const": "NEVER"
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "max"
+            ],
+            "properties": {
+              "max": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "description": "A missing field is left unchanged. `null` resets a field to its default.",
+        "properties": {
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PodRestartPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type": "nullable.Nullable[PodRestartPolicy]",
+            "x-go-type-import": {
+              "path": "github.com/oapi-codegen/nullable"
+            },
+            "x-go-type-skip-optional-pointer": true,
+            "description": "`null` resets to `ALWAYS`. `NEVER` also removes the cap."
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 2147483647,
+            "x-go-type": "nullable.Nullable[int]",
+            "x-go-type-import": {
+              "path": "github.com/oapi-codegen/nullable"
+            },
+            "x-go-type-skip-optional-pointer": true,
+            "description": "`null` removes the cap. Not allowed when the resulting policy is `NEVER`. On its own, it applies to the pod's current policy."
+          },
+          "terminateOnExit": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type": "nullable.Nullable[bool]",
+            "x-go-type-import": {
+              "path": "github.com/oapi-codegen/nullable"
+            },
+            "x-go-type-skip-optional-pointer": true,
+            "description": "`null` resets to `false`."
+          }
+        }
+      },
       "Pod": {
         "allOf": [
           {
@@ -4617,7 +4799,9 @@
               "runtime",
               "createdAt",
               "startedAt",
-              "globalNetworking"
+              "globalNetworking",
+              "stopAt",
+              "restarts"
             ],
             "properties": {
               "costCenter": {
@@ -4761,6 +4945,20 @@
                 "examples": [
                   "2026-03-13T20:00:00Z"
                 ]
+              },
+              "stopAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the pod will be stopped automatically. Null when no stop is scheduled. Every stop clears it.",
+                "examples": [
+                  "2026-11-16T21:00:00Z"
+                ]
+              },
+              "restarts": {
+                "$ref": "#/components/schemas/PodRestarts"
               }
             }
           }
@@ -4783,6 +4981,29 @@
               "required": [
                 "image"
               ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "queue"
+              ]
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "stopAt"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "restarts"
+                    ]
+                  }
+                ]
+              }
             }
           },
           {
@@ -4863,6 +5084,17 @@
               },
               "queue": {
                 "$ref": "#/components/schemas/PodQueueOptions"
+              },
+              "stopAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "RFC 3339 timestamp with a timezone offset, in the future. The pod will be automatically stopped at this time if set.",
+                "examples": [
+                  "2026-11-16T21:00:00Z"
+                ]
+              },
+              "restarts": {
+                "$ref": "#/components/schemas/PodRestartsInput"
               }
             }
           }
@@ -4898,6 +5130,35 @@
                 "examples": [
                   "30zmvf89kd"
                 ]
+              },
+              "stopAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "x-go-type": "nullable.Nullable[time.Time]",
+                "x-go-type-import": {
+                  "path": "github.com/oapi-codegen/nullable"
+                },
+                "x-go-type-skip-optional-pointer": true,
+                "description": "Set, change or clear (`null`) the time the pod is stopped automatically. RFC 3339 with a timezone offset, in the future. Rejected on a stopped pod. `stopAt` and `restarts` never restart the pod. They are applied before the other fields; if the other fields then fail, the error says so and the lifecycle change stays."
+              },
+              "restarts": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PodRestartsPatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-go-type": "nullable.Nullable[PodRestartsPatch]",
+                "x-go-type-import": {
+                  "path": "github.com/oapi-codegen/nullable"
+                },
+                "x-go-type-skip-optional-pointer": true,
+                "description": "Fields inside are merged into the pod's current values. `null` resets `policy`, `max` and `terminateOnExit` to their defaults."
               }
             }
           }
@@ -4910,9 +5171,26 @@
         "required": [
           "action"
         ],
+        "if": {
+          "required": [
+            "stopAt"
+          ]
+        },
+        "then": {
+          "properties": {
+            "action": {
+              "const": "start"
+            }
+          }
+        },
         "properties": {
           "action": {
             "$ref": "#/components/schemas/PodAction"
+          },
+          "stopAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When to stop the started pod automatically, in the future. Valid only with `\"action\": \"start\"`; a `start` without it starts the pod with no automatic stop. `restart` keeps the pod's current `stopAt`, and answers `409` if that is less than a minute away. If another request started the pod first, the answer is `409` and `stopAt` is not set; set it with `PATCH /v2/pods/{id}`."
           }
         }
       },
@@ -5019,7 +5297,7 @@
           },
           "timedOut": {
             "type": "boolean",
-            "description": "The call stopped waiting at `timeoutSeconds`. It does not mean the\ncommand was stopped: it may still be running inside the container.\n"
+            "description": "The call stopped waiting at `timeoutSeconds` and returned the\noutput read so far. A command still running then is stopped, but\nonly the command's own process: processes it started keep running,\nand on a pod whose runtime isolates it from the host, such as\ngVisor or Kata Containers, so does the command. The host can also\nfail to stop it, and the result does not say so.\n"
           },
           "truncated": {
             "type": "boolean",
@@ -5651,7 +5929,7 @@
               "type",
               "compute"
             ],
-            "description": "Request body for creating a cluster. `compute` defines the\nhomogeneous pod shape; the container configuration (image, env, ports,\nregistry, …) applies to every pod. Pass `templateId` to provision\nevery member pod from a pod template instead of inline container\nfields. For a private image, pass `registry` (one of your\ncredentials from `/v2/registries`); it is attached to every member\npod, and an ID that does not exist or is not yours is a 400.\n",
+            "description": "Request body for creating a cluster. `compute` defines the\nhomogeneous pod shape; the container configuration (image, env, ports,\nregistry, …) applies to every pod. Pass `templateId` to provision\nevery member pod from a pod template instead of inline container\nfields. For a private image, pass `registry` (one of your\ncredentials from `/v2/registries`); it is attached to every member\npod, and an ID that does not exist or is not yours is a 400.\n\nA `RAY` cluster with neither `templateId` nor `image` runs\n`runpod/ray-cluster:latest`. A `RAY` cluster running the\n`runpod/ray-cluster` image always exposes the Ray dashboard\n(`8266/http`); with no `ports` (or template ports) it exposes\n`8266/http`, `8888/http` and `8889/http`, plus `22/tcp` when\n`startSsh` is set.\n",
             "properties": {
               "compute": {
                 "$ref": "#/components/schemas/ClusterCompute"
@@ -13437,7 +13715,15 @@
                           },
                           "runtime": null,
                           "createdAt": "2026-06-01T12:00:00Z",
-                          "startedAt": "2026-06-01T12:02:00Z"
+                          "startedAt": "2026-06-01T12:02:00Z",
+                          "stopAt": null,
+                          "restarts": {
+                            "policy": "ALWAYS",
+                            "max": null,
+                            "terminateOnExit": false,
+                            "count": 0,
+                            "lastExitCode": null
+                          }
                         }
                       ],
                       "pagination": {
@@ -13526,6 +13812,23 @@
                     },
                     "disk": 50
                   }
+                },
+                "gpuPodWithLifecycle": {
+                  "summary": "GPU pod that stops at a set time and restarts after failures",
+                  "value": {
+                    "name": "pytorch-training",
+                    "image": "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404",
+                    "gpu": {
+                      "id": "NVIDIA GeForce RTX 4090",
+                      "count": 1
+                    },
+                    "disk": 50,
+                    "stopAt": "2026-11-16T21:00:00Z",
+                    "restarts": {
+                      "policy": "ON_FAILURE",
+                      "max": 3
+                    }
+                  }
                 }
               }
             }
@@ -13601,7 +13904,15 @@
                       },
                       "runtime": null,
                       "createdAt": "2026-06-01T12:00:00Z",
-                      "startedAt": null
+                      "startedAt": null,
+                      "stopAt": null,
+                      "restarts": {
+                        "policy": "ALWAYS",
+                        "max": null,
+                        "terminateOnExit": false,
+                        "count": 0,
+                        "lastExitCode": null
+                      }
                     }
                   }
                 }
@@ -13842,7 +14153,15 @@
                         ]
                       },
                       "createdAt": "2026-06-01T12:00:00Z",
-                      "startedAt": "2026-06-01T12:02:00Z"
+                      "startedAt": "2026-06-01T12:02:00Z",
+                      "stopAt": null,
+                      "restarts": {
+                        "policy": "ALWAYS",
+                        "max": null,
+                        "terminateOnExit": false,
+                        "count": 0,
+                        "lastExitCode": null
+                      }
                     }
                   }
                 }
@@ -13950,6 +14269,12 @@
                       ]
                     }
                   }
+                },
+                "delayStop": {
+                  "summary": "Move the pod's stopAt later",
+                  "value": {
+                    "stopAt": "2026-11-16T22:00:00Z"
+                  }
                 }
               }
             }
@@ -14041,7 +14366,15 @@
                         ]
                       },
                       "createdAt": "2026-06-01T12:00:00Z",
-                      "startedAt": "2026-06-01T12:02:00Z"
+                      "startedAt": "2026-06-01T12:02:00Z",
+                      "stopAt": null,
+                      "restarts": {
+                        "policy": "ALWAYS",
+                        "max": null,
+                        "terminateOnExit": false,
+                        "count": 0,
+                        "lastExitCode": null
+                      }
                     }
                   }
                 }
@@ -14322,6 +14655,13 @@
                   "value": {
                     "action": "start"
                   }
+                },
+                "startPodWithStopAt": {
+                  "summary": "Start pod and stop it at a set time",
+                  "value": {
+                    "action": "start",
+                    "stopAt": "2026-11-16T21:00:00Z"
+                  }
                 }
               }
             }
@@ -14413,7 +14753,15 @@
                         ]
                       },
                       "createdAt": "2026-06-01T12:00:00Z",
-                      "startedAt": "2026-06-01T12:02:00Z"
+                      "startedAt": "2026-06-01T12:02:00Z",
+                      "stopAt": null,
+                      "restarts": {
+                        "policy": "ALWAYS",
+                        "max": null,
+                        "terminateOnExit": false,
+                        "count": 0,
+                        "lastExitCode": null
+                      }
                     }
                   }
                 }
@@ -14513,7 +14861,7 @@
             "description": "Run one command inside a running Runpod Pod's container and get its stdout, stderr, and exit code back, with no SSH setup."
           }
         },
-        "description": "Runs one command inside the pod's container and returns its stdout,\nstderr and exit code once it finishes. No SSH key, public IP or exposed\nport is needed, and it works with any image.\n\n`command` is an argv array, run directly and never through a shell. For\npipes, redirects or globbing pass `[\"sh\", \"-c\", \"...\"]`.\n\nA command that exits non-zero is a result, not an error: the call\nanswers `200` with `exitCode` set. A command still running after\n`timeoutSeconds` (1-25, default 20) answers `200` with\n`timedOut: true` and a null `exitCode`. `timedOut` means the call\nstopped waiting, not that the command was stopped: it may keep\nrunning in the container.\n\n`stdout` and `stderr` are each capped at 1 MiB. Output past the cap is\ncut and `truncated` is `true`.\n\nThe pod must be running with its container up, otherwise this answers\n`409`; while the container is still starting, the `409` carries\n`Retry-After`. A pod whose machine has not been updated for exec yet\nanswers `503` with `Retry-After`.\n\nA caller whose team or organization role lacks the Terminal permission\ngets `403`.\n",
+        "description": "Runs one command inside the pod's container and returns its stdout,\nstderr and exit code once it finishes. No SSH key, public IP or exposed\nport is needed, and it works with any image.\n\n`command` is an argv array, run directly and never through a shell. For\npipes, redirects or globbing pass `[\"sh\", \"-c\", \"...\"]`.\n\nA command that exits non-zero is a result, not an error: the call\nanswers `200` with `exitCode` set. A command still running at\n`timeoutSeconds` (1-25, default 20) is stopped, and the call answers\n`200` with `timedOut: true` and the output read so far; `exitCode` is\nnull unless the command had already exited. Only the command's own\nprocess is stopped: processes it started keep running, and on a pod\nwhose runtime isolates it from the host, such as gVisor or Kata\nContainers, so does the command. The host can also fail to stop it,\nand the call does not say so. Never count on a command outliving its\ncall, and before repeating one that is not safe to run twice, check\nthat it is no longer running. Start long work detached, with `nohup`\nor `tmux` and its output sent to a file, and read the file in a later\ncall.\n\n`stdout` and `stderr` are each capped at 1 MiB. Output past the cap is\ncut and `truncated` is `true`.\n\nThe pod must be running with its container up, otherwise this answers\n`409`; while the container is still starting, the `409` carries\n`Retry-After`. A pod whose machine has not been updated for exec yet\nanswers `503` with `Retry-After`.\n\nA caller whose team or organization role lacks the Terminal permission\ngets `403`.\n",
         "tags": [
           "Pods"
         ],
@@ -14643,7 +14991,7 @@
                 "$ref": "#/components/headers/RateLimit-Policy"
               }
             },
-            "description": "The pod is not running, or its container has not started yet. A\ncontainer that is starting answers with `Retry-After`.\n",
+            "description": "A stopped pod (`EXITED`, `ERROR` or `TERMINATED`) is refused before\nthe command is sent, with \"Pod is not running\". A pod meant to be\nrunning whose container is not live answers \"Pod container is not\nrunning\", or, while the container is still starting, \"Pod\ncontainer is starting, retry shortly\". Only that last answer sends\n`Retry-After`.\n",
             "content": {
               "application/problem+json": {
                 "schema": {
