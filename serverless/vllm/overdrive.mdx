@@ -1,0 +1,78 @@
+---
+title: "Overdrive"
+sidebarTitle: "Overdrive"
+description: "Overdrive is on by default for supported models on Runpod Serverless, with up to 3.5x faster token streaming at no extra cost."
+---
+
+Overdrive is Runpod's inference optimization engine for open-weight LLMs. It tunes how a model is served, so the same GPUs generate tokens faster. When you create a Serverless endpoint from a supported model, Overdrive applies the tuned settings for you, with nothing to configure and no code changes.
+
+Overdrive is free for a limited time on supported models. Your endpoint is billed at normal [Serverless pricing](/serverless/pricing).
+
+## Supported models
+
+Overdrive is on by default for the following models:
+
+- Llama 3.1 8B Instruct.
+- Qwen3-8B.
+- Gemma 4 31B IT.
+- gpt-oss-120b.
+
+Fine-tuned models, private models, and larger models aren't covered by the default settings. See [Custom tuning](#custom-tuning).
+
+## What Overdrive changes
+
+Overdrive changes how the model is served, not the model weights you chose. It tunes the following:
+
+- **Speculative decoding:** An EAGLE-3 draft head trained for each supported model proposes several tokens at once, and the main model verifies every one. Because the main model checks each drafted token, speculative decoding doesn't change the output. It reaches the same result in fewer steps.
+- **Prefix caching, memory allocation, and batching limits:** These are set for the model's size and typical traffic, so the endpoint handles repeated prompts and concurrent requests without stalling.
+
+The settings are saved on the endpoint, so they stay in place when workers scale up and down. Your endpoint stays pay-per-use and autoscaling like any other Serverless endpoint, and the endpoint API is unchanged.
+
+## Use Overdrive
+
+Overdrive applies when you create a new endpoint from a supported model.
+
+<Steps>
+  <Step title="Create a Serverless endpoint">
+    Open the [new endpoint page](https://console.runpod.io/serverless/new-endpoint) in the Runpod console.
+  </Step>
+  <Step title="Choose a model marked Overdrive">
+    Select one of the supported models marked **Overdrive**.
+  </Step>
+  <Step title="Deploy the endpoint">
+    Deploy as usual. Tuned settings apply automatically, for up to 3.5x faster token streaming on the same hardware, and you don't need to change your code. Endpoints also accept [OpenAI-compatible requests](/serverless/vllm/openai-compatibility), so existing OpenAI client code works by changing the base URL.
+  </Step>
+</Steps>
+
+<Note>
+Overdrive applies to new endpoints only. Existing endpoints keep their current settings.
+</Note>
+
+## Performance
+
+Runpod benchmarked each supported model against stock vLLM settings on H100 SXM 80GB GPUs. The tests used four traffic patterns (chatbot, RAG, code generation, and long-form generation) with 300 requests each. The table shows the best result per model.
+
+| Model | Token streaming | Throughput | End-to-end latency |
+| --- | --- | --- | --- |
+| Llama 3.1 8B Instruct | Up to 3.5x faster | Up to 2.15x higher | Up to 2.26x faster |
+| Qwen3-8B | Up to 3.33x faster | Up to 2.45x higher | Up to 2.36x faster |
+| Gemma 4 31B IT | Up to 1.88x faster | Up to 1.63x higher | Up to 1.67x faster |
+| gpt-oss-120b | Up to 2.33x faster | Up to 1.72x higher | Up to 1.66x faster |
+
+Across the tests, Overdrive delivered a median 36% lower cost per million output tokens, and MMLU scores stayed within 1% of baseline on average. For the full methodology, see the [Overdrive benchmarks post](https://www.runpod.io/blog/overdrive-benchmarks).
+
+### Limitations
+
+- Time to first token (TTFT) depends on the workload. It was up to 3.28x faster on gpt-oss-120b with prefill-heavy traffic, and 278 ms slower on Llama 3.1 8B code generation, where the full response still finished 4.4 seconds sooner.
+- Speculative decoding helps most at low to moderate load. When batches are full, more of the gain comes from memory sizing, so expect smaller improvements on a fully saturated endpoint.
+- The default settings are tuned for each model on common traffic patterns, not for your specific traffic.
+
+## Custom tuning
+
+Supported models are tuned for you automatically. If you run a fine-tuned or private model, a large model such as Kimi K3 or GLM, or a multi-node cluster, the Runpod team can benchmark your workload and tune Overdrive for it. [Talk to the team about custom tuning](https://ecykq.share.hsforms.com/2GviEnlrWQjyTzIsOteYJ_A).
+
+## Next steps
+
+- [Deploy a vLLM worker](/serverless/vllm/get-started).
+- [Send OpenAI-compatible requests to your endpoint](/serverless/vllm/openai-compatibility).
+- [Read the Overdrive launch post](https://www.runpod.io/blog/overdrive-faster-llm-inference).
