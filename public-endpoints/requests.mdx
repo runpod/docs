@@ -309,6 +309,124 @@ All endpoints return a consistent JSON response format:
 Output URLs (`image_url`, `video_url`, and `audio_url`) expire after 7 days. Download and store your generated files immediately if you need to keep them longer.
 </Warning>
 
+## Get structured JSON from text models
+
+Text models serve an OpenAI-compatible chat API at `https://api.runpod.ai/v2/ENDPOINT_SLUG/openai/v1`. To get JSON your application can parse, set the `response_format` parameter on a chat completion request. Without it, a model can wrap its JSON in a Markdown code fence, which makes `json.loads()` and `JSON.parse()` fail.
+
+`response_format` takes one of two modes:
+
+| Mode | What you get | Verified on |
+|------|--------------|-------------|
+| `{"type": "json_object"}` | A valid JSON object. The model chooses the keys. | [GLM-5.3](/public-endpoints/models/glm-5-3), [IBM Granite 4.0](/public-endpoints/models/granite-4), [Qwen3 32B AWQ](/public-endpoints/models/qwen3-32b) |
+| `{"type": "json_schema", "json_schema": {...}}` | A JSON object that matches your JSON Schema. | [GLM-5.3](/public-endpoints/models/glm-5-3), [IBM Granite 4.0](/public-endpoints/models/granite-4), [Qwen3 32B AWQ](/public-endpoints/models/qwen3-32b) |
+
+With `json_schema`, the endpoint constrains generation to your schema, so the output follows these keywords even when the model would otherwise write something else:
+
+- `required` and `additionalProperties: false`, for exactly the keys you list.
+- `enum`, for a fixed set of string values.
+- `minLength` and `maxLength` on strings.
+- `minItems` and `maxItems` on arrays.
+
+The following example asks Qwen3 32B AWQ to turn a product review into a fixed structure:
+
+<Tabs>
+  <Tab title="Python">
+```python
+import json
+import os
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["RUNPOD_API_KEY"],
+    base_url="https://api.runpod.ai/v2/qwen3-32b-awq/openai/v1",
+)
+
+schema = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "maxLength": 60},
+        "sentiment": {"type": "string", "enum": ["positive", "negative", "mixed"]},
+        "tags": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "maxItems": 3,
+        },
+    },
+    "required": ["title", "sentiment", "tags"],
+    "additionalProperties": False,
+}
+
+response = client.chat.completions.create(
+    model="Qwen/Qwen3-32B-AWQ",
+    messages=[
+        {
+            "role": "user",
+            "content": (
+                "Return JSON with a short title, the sentiment (positive, negative, or mixed), "
+                "and 1-3 tags for this review: The battery lasts all day, "
+                "but the charger stopped working after a week."
+            ),
+        }
+    ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {"name": "review", "strict": True, "schema": schema},
+    },
+    max_tokens=2000,
+)
+
+review = json.loads(response.choices[0].message.content)
+print(review["sentiment"], review["tags"])
+```
+  </Tab>
+  <Tab title="cURL">
+```bash
+curl -X POST "https://api.runpod.ai/v2/qwen3-32b-awq/openai/v1/chat/completions" \
+  -H "Authorization: Bearer $RUNPOD_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "Qwen/Qwen3-32B-AWQ",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Return JSON with a short title, the sentiment (positive, negative, or mixed), and 1-3 tags for this review: The battery lasts all day, but the charger stopped working after a week."
+      }
+    ],
+    "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+        "name": "review",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string", "maxLength": 60},
+            "sentiment": {"type": "string", "enum": ["positive", "negative", "mixed"]},
+            "tags": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}
+          },
+          "required": ["title", "sentiment", "tags"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "max_tokens": 2000
+  }'
+```
+  </Tab>
+</Tabs>
+
+The JSON arrives as a string in `choices[0].message.content`, so parse it before you use it. The `model` field takes the model name from the model's page, which differs from the endpoint slug in the URL.
+
+Follow these practices to get useful content inside the structure:
+
+- **Describe the same shape in your prompt.** The schema controls the structure and the prompt controls the content. If they ask for different things, you get valid JSON with meaningless values.
+- **Ask for JSON in the prompt when you use `json_object`.** A prompt that asks for prose can leave the model producing an empty object or whitespace until it reaches `max_tokens`.
+- **Treat `maxLength` as a hard cut.** Generation stops at the limit, often mid-word, rather than producing a shorter answer. Ask for the length you want in the prompt and set `maxLength` above it.
+- **Read fields by key.** With `json_schema`, keys come back in alphabetical order, not in the order of your schema.
+- **Check numeric bounds in your application.** Validate `minimum` and `maximum` on numbers after you parse the response.
+
 ## Vercel AI SDK
 
 For JavaScript and TypeScript projects, you can use the `@runpod/ai-sdk-provider` package to integrate Public Endpoints with the [Vercel AI SDK](https://ai-sdk.dev/docs/introduction). This provides a streamlined, type-safe interface for text generation, streaming, and image generation.
