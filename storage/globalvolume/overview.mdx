@@ -1,7 +1,7 @@
 ---
 title: "Overview"
 sidebarTitle: "Overview"
-description: "Create a Runpod global volume, attach it across data centers, and review the free 100 GB of storage, costs, and limitations."
+description: "Create a Runpod global volume, attach it across data centers, transfer files from your computer, and review the free 100 GB, costs, and limitations."
 ---
 
 A global volume is elastic, region-independent storage you can attach to GPU Pods and GPU Serverless endpoints. Unlike a network volume, a global volume is not tied to a specific data center. You create it once and any Pod or worker, anywhere, can mount it at startup. The volume persists when a Pod or worker is stopped or deleted. Your data remains intact until you choose to remove it.
@@ -34,6 +34,22 @@ A global volume mounts automatically at startup. The mount path depends on where
 
 - **Pods:** defaults to `/workspace`, or `/workspace-global` when a network volume is also attached. See [Global volumes for Pods](/storage/globalvolume/globalvolume-pods#mount-paths) for details.
 - **Serverless:** always mounts at `/runpod-volume`. See [Global volumes for Serverless](/storage/globalvolume/globalvolume-serverless#mount-path) for details.
+
+## Transfer files from your computer
+
+To move files between your computer and a global volume without starting a Pod, use the command line. Both CLIs need only your Runpod API key. Transfers resume if they're interrupted, and files that haven't changed are skipped.
+
+```bash
+# With runpodctl v3.3.0 or later
+runpodctl global-volume upload VOLUME_ID ./models models
+runpodctl global-volume download VOLUME_ID outputs/ ./outputs
+
+# With the rp CLI in the runpod Python package, 2.5.0 or later
+rp volume upload --global VOLUME_ID ./models models
+rp volume download --global VOLUME_ID outputs/ ./outputs
+```
+
+Both CLIs can also list and delete the files on a volume. See [`runpodctl global-volume`](/runpodctl/reference/runpodctl-global-volume#upload-files) and [`rp volume`](/sdk/cli#rp-volume). To transfer files from Python code, use [`runpod.GlobalVolume`](/sdk/configuration/storage#transfer-files-to-a-volume).
 
 ## Migrate data from a network volume
 
@@ -101,7 +117,7 @@ Global volumes use object-backed storage, not a fully POSIX compliant file syste
 - **No permission bits:** Global volumes cannot set file permission bits. This may produce warnings when downloading models from sources such as Hugging Face. It also means templates that install a Python environment into `/workspace`, such as the official ComfyUI template, don't work with a global volume as their primary volume: the deploy page shows an **Unsupported volume type** warning. For those templates, keep `/workspace` on the volume disk or a network volume, and mount the global volume at a second path, such as `/workspace-global`, for model files only.
 - **Concurrent writes to the same file:** Multiple Pods can write to a global volume concurrently, but when two Pods write to the same file at the same time, the last write wins. For workloads that require file locking or high-concurrency writes, use a network volume instead.
 - **Eventual consistency:** Global volumes use object storage, which means updates made to the volume after a Pod or worker starts may not be immediately visible inside the container. Plan your workload around the state of the volume at mount time.
-- **No S3-compatible API:** The [S3-compatible API](/storage/s3-api) works with network volumes only. To add or download files on a global volume, attach it to a Pod and transfer the files from there.
+- **No S3-compatible API:** The [S3-compatible API](/storage/s3-api) and S3 API keys work with network volumes only. To move files to or from a global volume, use the [command line](#transfer-files-from-your-computer). You can also attach the volume to a Pod and transfer the files from there.
 
 ## Next steps
 
