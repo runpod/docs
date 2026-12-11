@@ -1,0 +1,145 @@
+---
+title: "Set up private compute on AWS"
+sidebarTitle: "Set up on AWS"
+description: "Launch a GPU instance in your own AWS account, prepare its disks and network, and connect it to Runpod Hybrid Cloud as private compute."
+---
+
+{/* DRAFT. Sources: Rodion's AWS kit manual (Dec 8 run), Mark's PRD, and Lavanya's AWS test host. CONFIRM before publishing: the kit repo is public, script names are final, and the 14-day rebuild guidance. Shared requirements and the Runpod-side steps live in setup.mdx: link, don't repeat. */}
+
+This guide covers the AWS-specific parts of connecting a GPU instance in your own AWS account to Runpod. The instance stays in your AWS account, and AWS bills you for it. For the machine requirements and the Runpod side of the setup, see [Set up private compute](/hybrid-cloud/setup).
+
+You can create the AWS resources with Runpod's [Hybrid Cloud infrastructure kit](https://github.com/runpod/hybrid-cloud-infrastructure-kit), which includes Terraform and scripts that you or a coding agent can run, or create them yourself in the AWS console.
+
+{/* DIAGRAM: reference architecture with official AWS icons: VPC with one public subnet, security group, EC2 GPU instance with Elastic IP, root and Docker EBS volumes, Session Manager access, and the outbound connection to the Runpod control plane. */}
+
+## Requirements
+
+- An instance that meets the [hardware and network requirements](/hybrid-cloud/setup#requirements) for private compute.
+- An AWS account with permission to create EC2 instances, EBS volumes, VPCs, security groups, Elastic IP addresses, and IAM roles, and to use Systems Manager.
+- Enough EC2 quota for your GPU instance type in your region. New accounts start with a quota of 0 vCPUs for G instances, and approval can take a day, so request an increase from **Service Quotas** in advance.
+- The [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) (version 2) and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) on your computer.
+- To use the infrastructure kit, also [Terraform](https://developer.hashicorp.com/terraform/install) 1.5 or later.
+
+## Use the infrastructure kit
+
+The kit's scripts stop for your confirmation before they create anything that costs money, and each script names the fix when a check fails. Run every command from the root of the repository:
+
+1. Clone the kit and check your account:
+
+   ```bash
+   git clone https://github.com/runpod/hybrid-cloud-infrastructure-kit.git
+   cd hybrid-cloud-infrastructure-kit
+   providers/aws/scripts/verify-env.sh --region REGION
+   ```
+
+2. [Add your compute](/hybrid-cloud/setup#add-your-compute) in the Runpod console and copy its name. Then review the plan and its estimated cost. Nothing is created yet:
+
+   ```bash
+   providers/aws/scripts/deploy.sh --hostname COMPUTE_NAME --region REGION --plan
+   ```
+
+3. Create the resources from the plan, then check the new instance:
+
+   ```bash
+   providers/aws/scripts/deploy.sh --yes --plan-file PLAN_FILE
+   providers/aws/scripts/verify-env.sh && providers/aws/scripts/verify-host.sh --yes
+   ```
+
+4. Print the Session Manager command and the disk to select, then run the install command as described in [Install the host controller](#step-4-install-the-host-controller). Wait for the install to finish:
+
+   ```bash
+   providers/aws/scripts/install-handoff.sh
+   providers/aws/scripts/wait-install.sh
+   ```
+
+5. Write Runpod's configuration file with the instance's Elastic IP address, then reboot:
+
+   ```bash
+   providers/aws/scripts/configure.sh
+   providers/aws/scripts/reboot.sh --yes
+   ```
+
+6. Check the host again. Every line must show `PASS`:
+
+   ```bash
+   providers/aws/scripts/verify-host.sh --yes
+   ```
+
+Replace `REGION` with your AWS region, such as `us-east-2`, `COMPUTE_NAME` with the name of your compute, and `PLAN_FILE` with the plan file that the `--plan` command prints.
+
+For troubleshooting and operations, such as pausing and resuming the instance, see the kit's README.
+
+## Set it up manually
+
+### Step 1: Create the network
+
+1. Use a VPC with a **public subnet**, meaning a subnet whose route table sends internet traffic to an internet gateway.
+2. Create a security group that allows the traffic in [Network requirements](/hybrid-cloud/setup#network-requirements). Don't open port 22. You connect through Session Manager, and Runpod reaches the instance over its encrypted connection.
+
+3. Allocate an **Elastic IP address**, so the instance keeps the same public IP address when it stops and starts.
+
+### Step 2: Create an IAM role for Session Manager
+
+1. In the IAM console, create a role for the **EC2** service.
+2. Attach the `AmazonSSMManagedInstanceCore` managed policy.
+3. Name the role, for example `runpod-hybrid-cloud-ssm`.
+
+### Step 3: Launch the instance
+
+In the EC2 console, click **Launch instance** and set the following:
+
+1. **AMI**: Ubuntu Server 24.04 LTS from Canonical. Don't use an AMI with NVIDIA drivers, such as a Deep Learning AMI.
+2. **Instance type**: an instance type with NVIDIA GPUs, for example `g6.2xlarge` (one NVIDIA L4).
+3. **Network**: your public subnet and the security group from Step 1.
+4. **IAM instance profile**: the role from Step 2.
+5. **Storage**: a root volume and a separate, empty Docker disk, both encrypted gp3 volumes. On the Docker disk, set throughput to 250 MB/s. The default gp3 throughput is lower than the disk throughput Runpod requires.
+
+6. **Metadata**: require IMDSv2.
+
+Launch the instance, then associate the Elastic IP address with it.
+
+<Warning>
+Don't use local NVMe instance storage as the Docker disk. AWS erases it when the instance stops.
+</Warning>
+
+### Step 4: Install the host controller
+
+Open a root shell on the instance through Session Manager, and start a `tmux` session so the install keeps running if your connection drops:
+
+```bash
+aws ssm start-session --target INSTANCE_ID --region REGION
+sudo -i
+tmux new -s rhc-install
+```
+
+Replace `INSTANCE_ID` with your instance's ID, such as `i-0123456789abcdef0`.
+
+Then follow [Add your compute](/hybrid-cloud/setup#add-your-compute) on the setup page, with these AWS-specific details:
+
+- Delete the word `sudo` from the install command before you run it, since you're already root. Type a space before you paste the command to keep it out of your shell history.
+- When the installer asks for the Docker disk, select the empty EBS volume you added, such as `/dev/nvme1n1`.
+- After you run the networking command, check that `publicIp` in `/etc/runpod/config.json` matches your Elastic IP address.
+
+<Note>
+  If your AWS account records Session Manager sessions, the install command, including its secret, is recorded there.
+</Note>
+
+## Operate the instance
+
+- **Don't stop and start the instance from the EC2 console.** It can move the instance to a different physical GPU, and Pods placed before the stop can't start again. If you use the kit, pause and resume the instance with its `stop.sh` and `start.sh` scripts.
+- **Rebuild the instance about every 14 days.** Kernel updates are applied by rebuilding the instance rather than patching it, so the kernel stays in the range Runpod supports. A rebuild needs a new registration in the Runpod console and a new install.
+- **AWS charges for the instance while it runs**, and for its EBS volumes and Elastic IP address while it's stopped.
+
+## Clean up
+
+When you no longer need the compute, remove it from Runpod first, then delete the AWS resources:
+
+1. In the Runpod console, terminate the Pods running on your compute, then remove the compute from the **Hybrid Cloud** page.
+2. Delete the AWS resources:
+   - If you used the kit, run `providers/aws/scripts/teardown.sh --confirm COMPUTE_NAME`. It deletes everything the kit created and checks your account for anything left over.
+   - If you set up the instance manually, terminate the instance, delete the Docker disk volume if it wasn't set to delete on termination, and release the Elastic IP address.
+
+## Next steps
+
+- [Deploy Pods on your private compute](/hybrid-cloud/deploy).
+- [Troubleshoot private compute](/hybrid-cloud/troubleshooting).
