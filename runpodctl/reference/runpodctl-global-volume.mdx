@@ -1,10 +1,10 @@
 ---
 title: "global-volume"
 sidebarTitle: "global-volume"
-description: "Use runpodctl to create, list, inspect, rename, and delete global volumes, the region-independent storage that Pods and Serverless endpoints mount."
+description: "Use runpodctl to create, rename, and delete global volumes, and to upload, download, list, and delete their files with only your Runpod API key."
 ---
 
-Create and manage [global volumes](/storage/globalvolume/overview) from the command line. A global volume isn't tied to a data center. You create it once and attach it to Pods or Serverless endpoints in any region. The global volume commands need `runpodctl` v3.2.0 or later.
+Create and manage [global volumes](/storage/globalvolume/overview) and the files on them from the command line. A global volume isn't tied to a data center. You create it once and attach it to Pods or Serverless endpoints in any region. The commands that manage volumes need `runpodctl` v3.2.0 or later, and the commands that manage files need v3.3.0 or later.
 
 <RequestExample>
 ```bash Command
@@ -80,6 +80,87 @@ runpodctl global-volume update VOLUME_ID --name "models-v2"
 <ResponseField name="--name" type="string" required>
 New volume name, from 1 to 191 characters.
 </ResponseField>
+
+### Upload files
+
+Upload a file or folder from your computer to a global volume:
+
+```bash
+runpodctl global-volume upload VOLUME_ID ./model.safetensors models/
+runpodctl global-volume upload VOLUME_ID ./dataset datasets/dataset
+```
+
+The remote path is optional and defaults to the local name. A file uploaded to a remote path that ends in `/` keeps its name inside that folder. A folder's contents land under the remote path.
+
+### Download files
+
+Download a file or folder from a global volume to your computer:
+
+```bash
+runpodctl global-volume download VOLUME_ID models/model.safetensors
+runpodctl global-volume download VOLUME_ID outputs/ ./outputs
+```
+
+The local path is optional and defaults to the remote name. Use `/` as the remote path to download the whole volume.
+
+#### How uploads and downloads work
+
+Uploads and downloads need only your Runpod API key. You don't need S3 API keys or the volume's data center, as you do for [network volume transfers](/runpodctl/reference/runpodctl-network-volume#upload-files). For each transfer, the CLI gets a short-lived access token for the volume: write access for an upload, read access for a download. It renews the token before it expires, so a long transfer doesn't stop partway.
+
+Transfers resume. If one stops because of a network drop or an interruption, run the same command again. Finished files are skipped, and a large file continues from the parts already transferred. Files are also skipped when the destination copy has the same size and isn't older.
+
+#### Upload and download flags
+
+<ResponseField name="--concurrency" type="int">
+Number of parallel requests, from 1 to 64 (default `4`).
+</ResponseField>
+
+<ResponseField name="--force" type="bool">
+Transfer every file, including files that the size and time check treats as unchanged. Use it after an edit that kept a file the same size.
+</ResponseField>
+
+### List files
+
+List the files and folders directly under a path on a global volume:
+
+```bash
+runpodctl global-volume ls VOLUME_ID
+runpodctl global-volume ls VOLUME_ID models/ --recursive
+```
+
+The path is optional and defaults to the volume root. Add `--recursive` to list every file under the path instead of a single level. Each entry has a `path`, a `type` of `file` or `directory`, a `size` in bytes, and a `modifiedAt` time:
+
+```json
+[
+  {
+    "path": "models/",
+    "type": "directory",
+    "size": null,
+    "modifiedAt": null
+  },
+  {
+    "path": "README.md",
+    "type": "file",
+    "size": 2048,
+    "modifiedAt": "2026-12-10T09:30:00Z"
+  }
+]
+```
+
+A folder's path ends in `/`, and its `size` and `modifiedAt` are `null`.
+
+### Delete files
+
+Delete a file, or add `--recursive` to delete a folder and everything under it:
+
+```bash
+runpodctl global-volume rm VOLUME_ID models/model.safetensors
+runpodctl global-volume rm VOLUME_ID outputs/ --recursive
+```
+
+The command doesn't ask for confirmation, and you can't use it on the volume root. When it finishes, it prints the volume ID, the path, and the number of files it deleted as `deletedCount`. Deleting a large folder takes several API calls. If the command fails partway, run it again to delete what's left.
+
+To delete the volume itself, use [`global-volume delete`](#delete-a-global-volume).
 
 ### Delete a global volume
 
