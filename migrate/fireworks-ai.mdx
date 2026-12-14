@@ -1,10 +1,10 @@
 ---
 title: "Migrate from Fireworks AI to Runpod"
 sidebarTitle: "Fireworks AI"
-description: "Move Fireworks AI serverless inference, on-demand deployments, custom models, and fine-tuning to Runpod Serverless, Public Endpoints, and Pods."
+description: "Move Fireworks AI serverless inference, on-demand deployments, custom models, and fine-tuning to Runpod Serverless, Model APIs, and Pods."
 ---
 
-This guide is for teams that call [Fireworks AI](https://docs.fireworks.ai) from production code and want to run the same workloads on Runpod. Fireworks [Serverless inference](https://docs.fireworks.ai/serverless/overview) maps to either a Runpod [Public Endpoint](/public-endpoints/overview) (when Runpod hosts the model) or your own OpenAI-compatible endpoint on [Runpod Serverless](/serverless/vllm/overview). Fireworks [on-demand deployments](https://docs.fireworks.ai/guides/ondemand-deployments), [custom models](https://docs.fireworks.ai/models/uploading-custom-models), and LoRA adapters map to a Serverless endpoint running the vLLM worker, and [training](https://docs.fireworks.ai/fine-tuning/finetuning-intro) maps to a [Pod](/pods/overview). When you finish, your application sends the same OpenAI-format requests to a Runpod base URL, and nothing is left billing on Fireworks.
+This guide is for teams that call [Fireworks AI](https://docs.fireworks.ai) from production code and want to run the same workloads on Runpod. Fireworks [Serverless inference](https://docs.fireworks.ai/serverless/overview) maps to either a Runpod [Model API](/public-endpoints/overview) (when Runpod hosts the model) or your own OpenAI-compatible endpoint on [Runpod Serverless](/serverless/vllm/overview). Fireworks [on-demand deployments](https://docs.fireworks.ai/guides/ondemand-deployments), [custom models](https://docs.fireworks.ai/models/uploading-custom-models), and LoRA adapters map to a Serverless endpoint running the vLLM worker, and [training](https://docs.fireworks.ai/fine-tuning/finetuning-intro) maps to a [Pod](/pods/overview). When you finish, your application sends the same OpenAI-format requests to a Runpod base URL, and nothing is left billing on Fireworks.
 
 <Tip>
 You can hand most of this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -16,14 +16,14 @@ Fireworks is a model platform: you pick a model ID and Fireworks runs the infere
 
 | Fireworks AI concept | Runpod equivalent | Notes |
 | --- | --- | --- |
-| Serverless inference (shared, per-token) | [Public Endpoints](/public-endpoints/overview) | Only for models in the [Public Endpoints catalog](/public-endpoints/reference). Fireworks' serverless catalog is larger. |
+| Serverless inference (shared, per-token) | [Model APIs](/public-endpoints/overview) | Only for models in the [Model APIs catalog](/public-endpoints/reference). Fireworks' serverless catalog is larger. |
 | Serverless inference for a model Runpod doesn't host | Serverless endpoint running the [vLLM worker](/serverless/vllm/overview) | Serves a Hugging Face model you choose. You size the GPU and pay for worker time. |
 | On-demand deployment (dedicated GPUs) | Serverless endpoint running the vLLM worker | The closest match: dedicated workers, autoscaling, scale to zero. |
 | Deployment shape | GPU pool, GPUs per worker, and vLLM environment variables | Runpod has no pre-validated shapes. You choose hardware and serving flags. |
 | Replicas (`--min-replica-count`, `--max-replica-count`) | Active workers and max workers | See [endpoint settings](/serverless/endpoints/endpoint-configurations). |
 | `--scale-to-zero-window` | Idle timeout | Runpod's range is 1 to 3,600 seconds. |
 | `--load-targets` | Autoscaling type (queue delay or request count) | Different signals. See [What works differently](#what-works-differently). |
-| Model ID (`accounts/fireworks/models/NAME`) | Hugging Face repo ID, or a Public Endpoint slug | You can alias the served name with `OPENAI_SERVED_MODEL_NAME_OVERRIDE`. |
+| Model ID (`accounts/fireworks/models/NAME`) | Hugging Face repo ID, or a Model API slug | You can alias the served name with `OPENAI_SERVED_MODEL_NAME_OVERRIDE`. |
 | Custom base model (`firectl model create`) | Hugging Face repo with [cached models](/serverless/endpoints/model-caching), or a [network volume](/storage/network-volumes) | The vLLM worker loads a repo ID or a local path. |
 | LoRA addon (live merge or multi-LoRA) | vLLM `ENABLE_LORA` and `LORA_MODULES`, or a merged model | Adapters load from Hugging Face. |
 | Training API (SFT, DPO, RL) | A [Pod](/pods/overview) running your own training code | Runpod provides GPUs and storage, not a managed training service. |
@@ -31,7 +31,7 @@ Fireworks is a model platform: you pick a model ID and Fireworks runs the infere
 | Datasets | Network volume, or your own object storage | |
 | Secrets (`firectl secret create`) | [Runpod secrets](/pods/templates/secrets) | Reference as `{{ RUNPOD_SECRET_name }}` in an environment variable. |
 | Regions (`--region GLOBAL`, `US`, single regions) | Data centers on the endpoint | Leaving data centers unrestricted gives the scheduler the most hardware to choose from. |
-| Billing: per token (serverless), per GPU-second (deployments) | Per token or per output (Public Endpoints), per second of worker time (Serverless), per second (Pods) | See [Serverless pricing](/serverless/pricing). |
+| Billing: per token (serverless), per GPU-second (deployments) | Per token or per output (Model APIs), per second of worker time (Serverless), per second (Pods) | See [Serverless pricing](/serverless/pricing). |
 | Reserved capacity (enterprise) | Active workers, with discounts through sales | Runpod doesn't guarantee GPU capacity. |
 | `firectl` | [`runpodctl`](/runpodctl/overview) | See the [CLI command map](#cli-command-map). |
 | Fireworks Python SDK (`fireworks-ai`) | OpenAI SDK for inference, [Runpod SDK](/sdk/overview) (`pip install runpod`) for building apps | |
@@ -47,7 +47,7 @@ Fireworks is a model platform: you pick a model ID and Fireworks runs the infere
 
 **You choose the model weights and the serving flags.** A Fireworks model ID hides the checkpoint, precision, chat template, and tool-call parser. On a vLLM endpoint, you pick the Hugging Face repo and set those yourself with [environment variables](/serverless/vllm/environment-variables). Output can differ from Fireworks for the same model family if the quantization or chat template differs, so compare outputs before you cut over.
 
-**Billing moves from tokens to time for your own endpoints.** Fireworks Serverless bills input, cached input, and generated tokens. A Runpod Serverless endpoint bills per second while a worker runs, which includes the cold start, request processing, and the idle timeout. Public Endpoints bill per use (per token for text models). A workload with steady traffic and high GPU utilization behaves differently from a spiky, low-volume one, so estimate from your own request logs.
+**Billing moves from tokens to time for your own endpoints.** Fireworks Serverless bills input, cached input, and generated tokens. A Runpod Serverless endpoint bills per second while a worker runs, which includes the cold start, request processing, and the idle timeout. Model APIs bill per use (per token for text models). A workload with steady traffic and high GPU utilization behaves differently from a spiky, low-volume one, so estimate from your own request logs.
 
 **A cold endpoint queues requests instead of rejecting them.** A Fireworks deployment scaled to zero returns `503` with `DEPLOYMENT_SCALING_UP` and doesn't queue the request, so clients retry. A Runpod queue-based endpoint holds the request in its queue while a worker starts. The trap is the synchronous path: `/runsync` and the `/openai/v1` route sit behind an edge timeout of about 100 seconds, so a first request that waits on a large model load can return a `524`. Use `/run` plus `/status` for the first request, raise the idle timeout, or keep an active worker.
 
@@ -71,7 +71,7 @@ Fireworks is a model platform: you pick a model ID and Fireworks runs the infere
 
 | Fireworks AI feature | Status on Runpod | Workaround |
 | --- | --- | --- |
-| Large shared serverless catalog, including Priority, Fast, and Spot variants | Public Endpoints host a smaller catalog. Service tiers aren't part of it. | Deploy the model on your own vLLM endpoint. Use active workers for consistent latency. |
+| Large shared serverless catalog, including Priority, Fast, and Spot variants | Model APIs host a smaller catalog. Service tiers aren't part of it. | Deploy the model on your own vLLM endpoint. Use active workers for consistent latency. |
 | Embeddings (`/v1/embeddings`) and reranking (`/v1/rerank`) | The vLLM worker docs list `/chat/completions`, `/completions`, and `/models`. | Run an embedding server on a [load balancing endpoint](/serverless/load-balancing/overview) or a custom [queue worker](/serverless/workers/handler-functions). Budget time for this. |
 | Responses API (`/v1/responses`) with stored state and server-run MCP tools | Not covered in the Runpod docs. The [worker README](https://github.com/runpod-workers/worker-vllm#usage-openai-compatibility) lists a `/openai/v1/responses` route for the request shape. Stored responses and server-run MCP tools aren't documented. | Test the route with your requests, or use chat completions, and keep conversation state in your application. |
 | Anthropic-compatible Messages API | Not covered in the Runpod docs. The worker README lists a `/openai/v1/messages` route. | Test that route with your client, or use the OpenAI-compatible route. |
@@ -154,7 +154,7 @@ Use this table to place each item from your inventory.
 
 | Fireworks AI workload | Runpod target | Why |
 | --- | --- | --- |
-| Serverless call to a model that Runpod hosts | Public Endpoint | No deployment. OpenAI-compatible for the text models listed below. |
+| Serverless call to a model that Runpod hosts | Model API | No deployment. OpenAI-compatible for the text models listed below. |
 | Serverless call to any other open model | Serverless queue endpoint with the vLLM worker and a cached model | You run the model. Scale to zero when idle. |
 | On-demand deployment of a base model | Serverless queue endpoint with the vLLM worker | Same shape: dedicated workers, min and max, scale to zero. |
 | On-demand deployment that needs a newer vLLM than the Hub worker ships, or direct HTTP without a queue | Serverless load balancing endpoint running `vllm/vllm-openai` | Your requests go straight to the vLLM server. |
@@ -163,12 +163,12 @@ Use this table to place each item from your inventory.
 | Embedding or reranking model | Load balancing endpoint or custom queue worker | No prebuilt path in the Runpod docs. |
 | Training job | Pod with a network volume | Run your own trainer. |
 | Batch or offline inference | Queue endpoint with [batch jobs](/serverless/batch-jobs), or `/run` with a webhook | |
-| Image generation (for example FLUX.1 [dev] on a Fireworks deployment) | Public Endpoint where listed, otherwise a [Hub](/hub/overview) worker | Request format changes. |
-| Speech-to-text | Hub worker (`runpodctl hub search whisper --type SERVERLESS`) | Public Endpoints list text-to-speech models, not transcription. |
+| Image generation (for example FLUX.1 [dev] on a Fireworks deployment) | Model API where listed, otherwise a [Hub](/hub/overview) worker | Request format changes. |
+| Speech-to-text | Hub worker (`runpodctl hub search whisper --type SERVERLESS`) | Model APIs list text-to-speech models, not transcription. |
 
 ### Models that Runpod hosts
 
-Build your model map from the [Public Endpoints model reference](/public-endpoints/reference), which lists image, video, audio (text-to-speech), and text models with their prices. These are the text models in the model reference today. Confirm that a model is live in the [Hub](https://console.runpod.io/hub?tabSelected=public_endpoints) before you map a call site to it.
+Build your model map from the [Model APIs model reference](/public-endpoints/reference), which lists image, video, audio (text-to-speech), and text models with their prices. These are the text models in the model reference today. Confirm that a model is live in the [Hub](https://console.runpod.io/hub?tabSelected=public_endpoints) before you map a call site to it.
 
 | Runpod model | Endpoint slug | `model` value on the OpenAI route | Notes |
 | --- | --- | --- | --- |
@@ -176,9 +176,9 @@ Build your model map from the [Public Endpoints model reference](/public-endpoin
 | [Moonshot Kimi](/public-endpoints/models/moonshot-kimi) | `moonshot-kimi` | `kimi-k2.6` (default), `kimi-k2.7-code`, `kimi-k3`, `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed` | Documented as OpenAI-compatible. One endpoint serves all five variants. |
 | [IBM Granite 4.0](/public-endpoints/models/granite-4) | `granite-4-0-h-small` | Check the model | The model page documents the native `/runsync` route with `input.messages`. |
 
-The OpenAI-compatible base URL for a Public Endpoint is `https://api.runpod.ai/v2/SLUG/openai/v1`. Every Public Endpoint also accepts the native routes: `https://api.runpod.ai/v2/SLUG/runsync` and `/run`.
+The OpenAI-compatible base URL for a Model API is `https://api.runpod.ai/v2/SLUG/openai/v1`. Every Model API also accepts the native routes: `https://api.runpod.ai/v2/SLUG/runsync` and `/run`.
 
-For Fireworks model IDs that match these, such as `accounts/fireworks/models/kimi-k3`, compare the model card on each side before you assume they're the same checkpoint and precision. For everything else, the general answer is your own vLLM endpoint: Fireworks' serverless catalog is larger than Runpod's Public Endpoints catalog.
+For Fireworks model IDs that match these, such as `accounts/fireworks/models/kimi-k3`, compare the model card on each side before you assume they're the same checkpoint and precision. For everything else, the general answer is your own vLLM endpoint: Fireworks' serverless catalog is larger than Runpod's Model APIs catalog.
 
 ### GPU mapping
 
@@ -323,7 +323,7 @@ Runpod has no managed counterpart to Fireworks' Serverless Training, reinforceme
 
 ## Step 6: Deploy on Runpod
 
-### Public Endpoint
+### Model API
 
 There's nothing to deploy. Confirm the model works for your prompts in the [Hub playground](https://console.runpod.io/hub?tabSelected=public_endpoints), then go to [Step 7](#step-7-update-the-code-that-calls-fireworks-ai).
 
@@ -435,7 +435,7 @@ The OpenAI base URL for this endpoint type is `https://ENDPOINT_ID.api.runpod.ai
 
 For chat and text completions, three values change: the base URL, the API key, and the model name.
 
-| | Fireworks AI | Runpod vLLM queue endpoint | Runpod Public Endpoint |
+| | Fireworks AI | Runpod vLLM queue endpoint | Runpod Model API |
 | --- | --- | --- | --- |
 | Base URL | `https://api.fireworks.ai/inference/v1` | `https://api.runpod.ai/v2/ENDPOINT_ID/openai/v1` | `https://api.runpod.ai/v2/SLUG/openai/v1` |
 | API key | `FIREWORKS_API_KEY` | `RUNPOD_API_KEY` | `RUNPOD_API_KEY` |
@@ -482,7 +482,7 @@ Put the base URL and model name behind configuration so you can switch back duri
     print(response.choices[0].message.content)
     ```
   </Tab>
-  <Tab title="After: Runpod Public Endpoint">
+  <Tab title="After: Runpod Model API">
     ```python
     import os
     from openai import OpenAI
@@ -591,7 +591,7 @@ Replace `fireworks-ai` with `openai` in your dependencies once no code imports i
   </Tab>
 </Tabs>
 
-If you use the Vercel AI SDK, the [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk) package works with Public Endpoints and with your own endpoint IDs.
+If you use the Vercel AI SDK, the [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk) package works with Model APIs and with your own endpoint IDs.
 
 ### curl
 
@@ -655,7 +655,7 @@ If `tool_calls` comes back empty and the call appears as text in `content`, the 
 
 Each cell reflects what the platform's docs state. "Check the model" means the docs don't settle it, so test before you rely on it.
 
-| Feature | Fireworks AI | Runpod vLLM endpoint | Runpod Public Endpoints |
+| Feature | Fireworks AI | Runpod vLLM endpoint | Runpod Model APIs |
 | --- | --- | --- | --- |
 | `/chat/completions` | Yes | Yes | Yes, for the text models documented as OpenAI-compatible |
 | `/completions` | Yes | Yes | Check the model |
@@ -716,7 +716,7 @@ Fetch each result with `GET https://api.runpod.ai/v2/ENDPOINT_ID/status/JOB_ID`,
 
 ### Image and audio models
 
-Public Endpoints for image, video, and text-to-speech models use the native job format, not the OpenAI format. A request is `POST https://api.runpod.ai/v2/SLUG/runsync` (or `/run`) with a body of `{"input": {...}}`, and the result is under `output` (for example `output.image_url`).
+Model APIs for image, video, and text-to-speech models use the native job format, not the OpenAI format. A request is `POST https://api.runpod.ai/v2/SLUG/runsync` (or `/run`) with a body of `{"input": {...}}`, and the result is under `output` (for example `output.image_url`).
 
 ```bash
 curl -X POST "https://api.runpod.ai/v2/black-forest-labs-flux-1-dev/runsync" \
@@ -874,7 +874,7 @@ Use the runpod-cloud-migrate skill to migrate this project from Fireworks AI to 
    accounts/*/deployments/*, FIREWORKS_API_KEY, the fireworks-ai SDK, firectl) and, if firectl
    is signed in, list deployments, models, deployed LoRA adapters, datasets, and training jobs.
    Treat Fireworks as read-only.
-2. For each model, tell me whether Runpod hosts it as a Public Endpoint or whether it needs
+2. For each model, tell me whether Runpod hosts it as a Model API or whether it needs
    its own vLLM Serverless endpoint, which Hugging Face repo you'd serve, and which features
    each call site uses (streaming, tools, response_format, vision, reasoning, embeddings,
    rerank, the Responses API).
@@ -906,7 +906,7 @@ Use the runpod-cloud-migrate skill to migrate this project from Fireworks AI to 
 
 **Output quality differs from Fireworks.** Check that the Hugging Face repo matches the checkpoint and precision Fireworks served, and that the chat template is the model's own. For fine-tunes, confirm you merged the adapter into the exact base it was trained on.
 
-**The bill is higher than expected at low traffic.** A long idle timeout or an active worker bills for time with no requests. Lower the idle timeout, set active workers to 0, or move low-volume models to a Public Endpoint if one is listed.
+**The bill is higher than expected at low traffic.** A long idle timeout or an active worker bills for time with no requests. Lower the idle timeout, set active workers to 0, or move low-volume models to a Model API if one is listed.
 
 **429 responses.** On Runpod, a 429 is the endpoint's request-rate limit, not a sign that workers are saturated. Queue-based endpoints hold excess requests in the queue, so watch queue delay and raise max workers.
 
@@ -916,7 +916,7 @@ Use the runpod-cloud-migrate skill to migrate this project from Fireworks AI to 
   <Card title="vLLM on Serverless" href="/serverless/vllm/overview" icon="bolt" horizontal>
     Deploy and configure OpenAI-compatible LLM endpoints.
   </Card>
-  <Card title="Public Endpoints" href="/public-endpoints/reference" icon="book" horizontal>
+  <Card title="Model APIs" href="/public-endpoints/reference" icon="book" horizontal>
     Browse the models Runpod hosts and their parameters.
   </Card>
   <Card title="Endpoint settings" href="/serverless/endpoints/endpoint-configurations" icon="gear" horizontal>
