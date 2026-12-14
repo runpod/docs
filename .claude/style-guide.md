@@ -13,7 +13,7 @@ Follow the Runpod style guide (`.cursor/rules/rp-styleguide.mdc`) and Google Dev
 - Secure Cloud
 - Community Cloud
 - Flash
-- Public Endpoint
+- Model API
 
 ### Generic Terms (lowercase)
 - endpoint
