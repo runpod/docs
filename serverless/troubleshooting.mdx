@@ -16,6 +16,12 @@ If your worker fails to start or initialize:
 4. **GPU compatibility**: Ensure your Docker image is compatible with the selected GPU type.
 5. **Input format**: Verify your [input format](/serverless/endpoints/send-requests) matches what your handler expects.
 
+### Worker stays initializing after the SDK install fails
+
+Starting with `runpod` 2.5.0, the Runpod Python SDK requires Python 3.11 or later. On a Python 3.10 image, an unpinned `pip install runpod` installs the last release that supports Python 3.10, so the worker still starts. If the image pins `runpod` 2.5.0 or later, for example `runpod>=2.5`, pip refuses the install. When that install runs in the worker's start command, the worker never starts and stays initializing. The pip error appears only in the worker logs.
+
+To fix this, base your worker image on Python 3.11 or later, for example `FROM python:3.11-slim`. Then rebuild and redeploy the image.
+
 ### Worker initializes but fails on requests
 
 | Issue | Solution |
@@ -32,8 +38,8 @@ If your worker fails to start or initialize:
 If jobs remain `IN_QUEUE` for extended periods:
 
 - **No workers available**: Check if `max_workers` is set appropriately.
-- **Workers throttled**: Your endpoint may be hitting rate limits. Check the Workers tab for throttled workers.
-- **Cold start delays**: First requests after idle periods require worker initialization. Consider increasing `min_workers` or enabling [FlashBoot](/serverless/endpoints/endpoint-configurations#flashboot).
+- **Workers throttled**: The hosts holding your workers have no free GPUs. Check the Workers tab for throttled workers, and consider adding more GPU types to your endpoint.
+- **Cold start delays**: The first request after workers scale down has to wait for a worker to start. Consider increasing `min_workers` or enabling [FlashBoot](/serverless/endpoints/endpoint-configurations#flashboot).
 
 ### Jobs funneled to a single worker
 
@@ -80,7 +86,7 @@ To bring the endpoint back, increase its max workers in the [Runpod console](htt
 
 ### Slow cold starts
 
-Cold start time includes container startup, model loading, and initialization. To reduce cold starts:
+Cold start time runs from when a worker starts until your handler is ready to take a job. It includes container startup, model loading, and initialization. To reduce cold starts:
 
 1. **Use model caching**: Store models on [network volumes](/serverless/endpoints/model-caching) instead of downloading on each start.
 2. **Enable FlashBoot**: Use [FlashBoot](/serverless/endpoints/endpoint-configurations#flashboot) for faster container initialization.
@@ -117,7 +123,7 @@ If logs aren't appearing in the console:
 1. **Check throttling**: Excessive logging triggers throttling. Reduce log verbosity.
 2. **Verify output streams**: Ensure you're writing to stdout/stderr, not just files.
 3. **Check worker status**: Logs only appear for successfully initialized workers.
-4. **Retention period**: Logs older than 90 days are automatically removed.
+4. **Retention period**: Logs older than 32 days are automatically removed.
 
 ### Log throttling
 
