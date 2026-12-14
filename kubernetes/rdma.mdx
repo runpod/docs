@@ -4,7 +4,7 @@ sidebarTitle: "RDMA"
 description: "Learn how to request RDMA devices in a Runpod Kubernetes cluster so NCCL runs over InfiniBand or RoCE between nodes."
 ---
 
-{/* DRAFT (DOCS-615). Source: E-4068 (RDMA device plugin, In Prod, so no longer blocked). Source of truth: README.md section "RDMA" and examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Don't publish the measured GB10 numbers from the ticket. */}
+{/* DRAFT (DOCS-615). Source: E-4068 (RDMA device plugin, In Prod, so no longer blocked). Sander validated a 2-node all-reduce over RDMA with GPUDirect on a prod cluster on Dec 2. Source of truth: README.md section "RDMA" and examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Don't publish the measured GB10 numbers from the ticket or the prod bandwidth numbers. */}
 
 This page shows how a workload on a Runpod Kubernetes cluster uses remote direct memory access (RDMA), so that NCCL communicates between nodes over InfiniBand or RoCE instead of TCP.
 
@@ -16,7 +16,7 @@ This page shows how a workload on a Runpod Kubernetes cluster uses remote direct
 
 ## When RDMA is available
 
-Every new cluster includes an RDMA device plugin. Nodes on RDMA hosts advertise the resource `rdma/hca`, and nodes without RDMA advertise none. One unit of `rdma/hca` gives a Pod every RDMA device (`/dev/infiniband/uverbs*`) on its node.
+Every new cluster includes an RDMA device plugin. Nodes on RDMA hosts advertise the resource `rdma/hca`, and nodes without RDMA advertise none. One unit of `rdma/hca` gives a Pod every RDMA device (`/dev/infiniband/uverbs*`) on its node. Each node is a full host, so your Pods see all of the host's RDMA adapters, and no other cluster shares them. For example, a node with eight InfiniBand adapters exposes all eight.
 
 To list the RDMA resources on each node, run:
 
@@ -26,7 +26,7 @@ kubectl get nodes -o custom-columns=NAME:.metadata.name,RDMA:.status.allocatable
 
 A node with an empty value in the `RDMA` column doesn't support RDMA. Without RDMA, NCCL runs over TCP on the Pod network.
 
-{/* TODO: Clusters created before E-4068 shipped keep their old template and don't have the plugin (E-4068: "existing clusters keep their template"). Confirm how existing clusters get it and what to tell customers. */}
+{/* TODO: Clusters created before E-4068 shipped keep their old template and don't have the plugin (E-4068: "existing clusters keep their template"). Cluster upgrades (E-4012) move a cluster to a release's template, so an upgrade may add the plugin. Confirm that the plugin is part of the release template and what to tell customers whose nodes show no rdma/hca value. */}
 
 ## Pod spec
 
@@ -74,14 +74,14 @@ Runpod doesn't set NCCL environment variables in your Pods, so set them in your 
 
 Set `NCCL_DEBUG=INFO` and check the NCCL log:
 
-- `NET/IB` means NCCL is using InfiniBand or RoCE.
+- A transport line that names IB or GDRDMA means NCCL is using RDMA. Examples are `NET/IB` and `NET/SPCX/GDRDMA`, which is RDMA with GPUDirect.
 - `NET/Socket` means NCCL fell back to TCP.
 
 If you see `NET/Socket`, check that the Pod requests `rdma/hca`, that the node advertises it, and that `IPC_LOCK` is set.
 
 ## Example
 
-{/* TODO: Add the two-node all_reduce example, based on examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. Needs the final image and command from the repo. Note from E-4068: on the GB10 test cluster, a 3-node job fails on a point-to-point mesh because NCCL assumes every HCA reaches every peer. This is specific to that test hardware, so don't document it unless it applies to customer hosts. */}
+{/* TODO: Add the two-node all_reduce example, based on examples/rdma-nccl-allreduce.yaml in runpod/k3s-controlplane. A 2-node all_reduce now runs over RDMA with GPUDirect on a prod cluster (Sander, Dec 2), so the example is validated. It still needs the final image and command from the repo. Note from E-4068: on the GB10 test cluster, a 3-node job fails on a point-to-point mesh because NCCL assumes every HCA reaches every peer. This is specific to that test hardware, so don't document it unless it applies to customer hosts. */}
 
 ## Next steps
 

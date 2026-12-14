@@ -4,7 +4,7 @@ sidebarTitle: "Ingress and egress"
 description: "Learn how traffic reaches workloads in a Runpod Kubernetes cluster, how allowlists work, and how to add a custom domain."
 ---
 
-{/* DRAFT (DOCS-617). Sources: E-4045 (custom domains, Done), E-4096 (dual-stack endpoints), main-ui console/src/features/Clusters/KubernetesCluster/constants.ts and api.ts. Egress is an open question (E-4103 and E-4088 are still open). */}
+{/* DRAFT (DOCS-617). Sources: E-4045 (custom domains, Done), E-4096 (dual-stack endpoints), E-4139 (allowlist limits), E-4088 (ingress and egress investigation, Done Dec 10 without a recommendation), and main-ui console/src/features/Clusters/KubernetesCluster/constants.ts and api.ts. Egress is still an open question (E-4103 is in progress). */}
 
 This page explains how traffic reaches the workloads in a Runpod Kubernetes cluster and how it leaves the cluster. It covers the endpoints each cluster exposes, the two allowlists, custom domains, and a worked example from a workload to a hostname.
 
@@ -28,7 +28,7 @@ The endpoints support IPv4 and IPv6. The cluster serves Ingresses over HTTP with
 
 ## Egress
 
-{/* TODO (blocked, open question in DOCS-617): Describe how Pods reach the internet and which source IP addresses a remote service sees, so customers can allowlist the cluster on their side. Ask Sander van de Graaf or Francois Serman whether source IPs are stable. Context from #project-k8s (Nov 20): built-in egress is routed through AWS over WireGuard, which limits bandwidth and incurs AWS egress cost, and customers can run a Cloudflare tunnel inside the cluster for public endpoints. Egress is tracked but not billed in beta (Simran, Dec 1). Related open tickets: E-4103 (close host and metadata egress gaps) and E-4088 (better ingress/egress route). Don't publish anything here until confirmed. */}
+{/* TODO (blocked, open question in DOCS-617): Describe how Pods reach the internet and which source IP addresses a remote service sees, so customers can allowlist the cluster on their side. Ask Sander van de Graaf or Francois Serman whether source IPs are stable. Context: built-in egress is routed through AWS over WireGuard, which limits bandwidth and incurs AWS egress cost (Nov 20). E-4088 closed on Dec 10 with no recommendation. Mike Altman wrote that there are many tradeoffs and that ingress and egress need a wider discussion that also covers Hybrid Cloud, and he linked a Notion write-up of the options. Billing approved a 0.7% surcharge with metered egress to follow (Dec 9), so egress will be metered. E-4103 (close host and metadata egress gaps, includes a baseline customer NetworkPolicy) is in progress and may change what Pods can reach. Don't publish anything here until confirmed. */}
 
 ## Allowlists and their tradeoffs
 
@@ -37,7 +37,7 @@ Each cluster has two allowlists of IP addresses and CIDR ranges:
 - **Kubernetes allowlist**: Controls access to the API server (`kubectl`) and the dashboard.
 - **Ingress allowlist**: Controls access to the apps you expose.
 
-An empty list admits nobody. The list `0.0.0.0/0` admits everyone.
+An empty list admits nobody. The list `0.0.0.0/0` admits everyone. Each list takes up to 50 entries, and each entry can be an IPv4 or IPv6 address or a CIDR range.
 
 A narrow ingress allowlist keeps your workloads private, but it blocks public users and custom domains. An open ingress allowlist makes your apps reachable by anyone, so the workload must handle authentication itself.
 
@@ -84,6 +84,16 @@ A CNAME record can't exist at the apex of a domain, such as `example.com`. If yo
 Certificates come from Let's Encrypt, so Let's Encrypt rate limits apply to your domain. Each cluster uses its own account, which allows up to 300 new orders every 3 hours.
 
 {/* TODO: E-4045 "Notes for later" says main-ui adds a "Custom domains" checkbox that asks the user to confirm the ingress becomes open to the world, then sets the ingress allowlist to 0.0.0.0/0. PR main-ui#5471 shows the custom domain target on the cluster status. Confirm what shipped and add console steps. */}
+
+## Cloudflare Tunnel
+
+If you don't want to open the ingress allowlist, you can expose HTTP workloads through a tunnel that you run from your own Cloudflare account. Runpod doesn't manage the tunnel.
+
+A tunnel needs no public IP address, no node port, and no ingress controller. The `cloudflared` connector runs as a Deployment in your cluster, and it reads its tunnel token from a Kubernetes Secret. It connects out to Cloudflare, so it only needs outbound access on UDP port 7844 (QUIC) or TCP port 443, which cluster nodes allow. You configure the routes in the Cloudflare dashboard. Each route maps a public hostname to a Service address, such as `http://SERVICE.NAMESPACE.svc.cluster.local:80`, and `cloudflared` loads new routes without a restart.
+
+This route carries HTTP traffic. Raw TCP and UDP traffic, private network routing, and egress through Cloudflare haven't been tested.
+
+{/* TODO: Source is Sander's Nov 23 test on a 2-node dev cluster (E-4088 comment) and his suggestion to document a customer-run route instead of building one. The E-4088 outcome made no recommendation, so confirm with Sander and Suellen that Cloudflare Tunnel should be documented as a supported route, whether to add a Deployment example, and how the ingress allowlist interacts with tunnel traffic. Tailscale is the other candidate and wasn't tested. */}
 
 ## Worked example
 
@@ -178,6 +188,8 @@ This example deploys a workload, exposes it on the default apps hostname, and th
 - **525 error with Cloudflare**: If Cloudflare proxies your domain, a CNAME record alone returns a 525 error. Set the record to DNS only.
 
 {/* TODO: E-4045 says a proxied Cloudflare domain with only a CNAME gives 525, and that Host override in an Origin Rule is Enterprise only. "Set to DNS only" is my inference. Confirm with Sander. */}
+
+{/* TODO: Add a known issue for Pod egress MTU once there is a fix or workaround. Pods use an MTU of 8950, but internet traffic leaves the node at 1450 and the ICMP fragmentation-needed replies don't come back, so some TLS handshakes and downloads hang (reported by Scatter Lab on Dec 3, still open on Dec 11). Candidate fixes: a lower MTU on the Pod gateway (containers PR 299), per-route MTU on hosts (ansible-host PR 1358), and a fix for ICMP filtering at the data center provider. Ask Murat Magomedov what customers should do in the meantime. */}
 
 ## Next steps
 
