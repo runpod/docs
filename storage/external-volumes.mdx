@@ -170,7 +170,7 @@ You can manage the full lifecycle of an external volume with the REST API, which
 | [Register an external volume](/api-reference-v2/external-volumes/register-an-external-volume) | `POST /v2/external-volumes` | `secrets:write` |
 | [Get an external volume](/api-reference-v2/external-volumes/get-an-external-volume) | `GET /v2/external-volumes/{id}` | `volumes:read` |
 | [Rename an external volume](/api-reference-v2/external-volumes/update-an-external-volume) | `PATCH /v2/external-volumes/{id}` | `volumes:write` |
-| [Replace the credential](/api-reference-v2/external-volumes/replace-an-external-volume-authentication) | `PUT /v2/external-volumes/{id}/authentication` | `secrets:write` |
+| [Replace the credential](/api-reference-v2/external-volumes/replace-an-external-volumes-authentication) | `PUT /v2/external-volumes/{id}/authentication` | `secrets:write` |
 | [Remove an external volume](/api-reference-v2/external-volumes/unregister-an-external-volume) | `DELETE /v2/external-volumes/{id}` | `volumes:write` |
 
 To attach an external volume, pass its ID under `mounts.external`:
@@ -187,7 +187,7 @@ Attaching a volume uses the `pods:write` or `serverless:write` scope, the same a
 - **Location is fixed:** You can't change the endpoint, bucket, prefix, or region after creation. To change them, remove the volume and create a new one.
 - **No usage reporting:** Runpod doesn't show size, object count, or cost for external volumes.
 - **One global or external volume per Pod:** A Pod can attach a global volume or an external volume, not both.
-- **Revoked keys aren't detected on running Pods:** If you revoke a key or narrow its permissions while a Pod is running, reads and writes fail with I/O errors, but the mount still appears healthy.
+- **Some storage problems aren't detected on running Pods:** If a key is revoked, its permissions are narrowed, or the bucket is deleted, file operations can hang or fail with I/O errors while the mount still appears healthy.
 
 ## Troubleshooting
 
@@ -204,7 +204,7 @@ Runpod checks the bucket before saving, and the error message names the problem.
 
 If Runpod can't mount an external volume, the Pod doesn't start. Check the Pod's system log for one of the following messages, where `<id>` is the volume ID.
 
-**"The storage provider rejected the External Volume's credentials"**
+**The storage provider rejected the External Volume's credentials**
 
 The key was revoked or its permissions changed after you created the volume. In your provider's console, check that:
 
@@ -214,19 +214,19 @@ The key was revoked or its permissions changed after you created the volume. In 
 
 If you created a new key, [update the credentials](#update-credentials) on the volume. If the region is wrong, [remove the volume](#remove-an-external-volume) and create a new one with the correct region, or leave **Region** blank to detect it automatically.
 
-**"The bucket attached through the External Volume was not found"**
+**The bucket attached through the External Volume was not found**
 
 The bucket was deleted or renamed. Check the bucket name and endpoint URL in your provider's console. You can't change the bucket or endpoint on an existing volume, so restore the bucket, or remove the volume and create a new one that points to the right bucket.
 
-**"Volume `<id>` is not available on this machine"**
+**Not available on this machine**
 
-The cause isn't your key or bucket. Start the Pod again, and if it keeps failing, [contact support](https://contact.runpod.io/hc/en-us/requests/new).
+Check that the bucket's endpoint is reachable from the internet and that the volume's region matches the endpoint, then start the Pod again. If it keeps failing, [contact support](https://contact.runpod.io/hc/en-us/requests/new).
 
 After you fix the cause, start the Pod again.
 
-### Reads or writes fail on a running Pod
+### Reads or writes hang or fail on a running Pod
 
-If file operations fail with I/O errors while the mount looks healthy, the key was likely revoked or its permissions narrowed after the Pod started. Restore the key's access, or update the credentials on the volume. Running Pods pick up the change within a few minutes.
+If file operations hang or fail with I/O errors while the mount looks healthy, the key may have been revoked or its permissions narrowed, or the bucket deleted. Restore the key's access or the bucket, or update the credentials on the volume. Running Pods pick up new credentials within a few minutes.
 
 ### Removing the volume fails
 

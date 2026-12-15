@@ -6,7 +6,7 @@ description: "Move GPU training, inference, and batch workloads from EC2, SageMa
 
 This guide is for teams that run GPU workloads on Amazon Web Services and want to move the GPU-heavy part (training, inference, batch) to Runpod. Most teams keep S3, IAM, databases, and the rest of the application on AWS, so the guide treats that hybrid setup as the default and a full exit as the second case.
 
-[Amazon EC2](https://docs.aws.amazon.com/ec2/) GPU instances map to [Pods](/pods/overview). [Amazon SageMaker AI](https://docs.aws.amazon.com/sagemaker/) real-time, asynchronous, and batch inference map to [Serverless](/serverless/overview) endpoints. SageMaker training and processing jobs map to Pods or the Runpod SDK. [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/) maps to [Public Endpoints](/public-endpoints/overview) or a Serverless vLLM endpoint. [AWS ParallelCluster](https://docs.aws.amazon.com/parallelcluster/) and SageMaker HyperPod map to [Instant Clusters](/instant-clusters). When you finish, the GPU workload runs on Runpod, your callers use a Runpod URL and API key, your Terraform manages both clouds, and the AWS resources you replaced are shut down.
+[Amazon EC2](https://docs.aws.amazon.com/ec2/) GPU instances map to [Pods](/pods/overview). [Amazon SageMaker AI](https://docs.aws.amazon.com/sagemaker/) real-time, asynchronous, and batch inference map to [Serverless](/serverless/overview) endpoints. SageMaker training and processing jobs map to Pods or the Runpod SDK. [Amazon Bedrock](https://docs.aws.amazon.com/bedrock/) maps to [Model APIs](/public-endpoints/overview) or a Serverless vLLM endpoint. [AWS ParallelCluster](https://docs.aws.amazon.com/parallelcluster/) and SageMaker HyperPod map to [Instant Clusters](/instant-clusters). When you finish, the GPU workload runs on Runpod, your callers use a Runpod URL and API key, your Terraform manages both clouds, and the AWS resources you replaced are shut down.
 
 <Tip>
 You can hand this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent) for the setup commands and a prompt.
@@ -24,7 +24,7 @@ You can hand this migration to a coding agent. See [Migrate with a coding agent]
 | SageMaker Serverless Inference | Serverless endpoint | SageMaker Serverless Inference doesn't support GPUs. Runpod Serverless runs on GPUs or CPUs. |
 | SageMaker training and processing jobs | Pod, or `@app.task` in the [Runpod SDK](/sdk/overview) | `@app.task` creates one Pod per call that runs to completion and terminates. |
 | SageMaker Studio, notebook instances | Pod with JupyterLab | Runpod official PyTorch images start JupyterLab on port 8888 when `JUPYTER_PASSWORD` is set. The console sets it for you. |
-| SageMaker JumpStart, Amazon Bedrock | [Public Endpoints](/public-endpoints/overview) or a Serverless [vLLM endpoint](/serverless/vllm/overview) | Public Endpoints cover only the models in the [model reference](/public-endpoints/reference). For any other open-weight model, deploy vLLM. |
+| SageMaker JumpStart, Amazon Bedrock | [Model APIs](/public-endpoints/overview) or a Serverless [vLLM endpoint](/serverless/vllm/overview) | Model APIs cover only the models in the [model reference](/public-endpoints/reference). For any other open-weight model, deploy vLLM. |
 | AWS Batch, ECS on GPU, EKS GPU node groups | Serverless queue endpoint, Pods, or [SkyPilot](/integrations/skypilot) and [dstack](/integrations/dstack) | Run each container as an endpoint or a Pod. SkyPilot and dstack schedule jobs onto Runpod from their own control planes. |
 | AWS ParallelCluster, SageMaker HyperPod | [Instant Clusters](/instant-clusters) with [Slurm](/instant-clusters/slurm-clusters) | Multi-node clusters with Slurm preinstalled. Capacity depends on current stock. HyperPod's EKS orchestration has no managed counterpart. |
 | Amazon ECR | Any registry, or ECR with a [delegation](/tutorials/pods/use-private-ecr-images) | Runpod pulls private ECR images through cross-account access you grant on the repository. |
@@ -43,7 +43,7 @@ You can hand this migration to a coding agent. See [Migrate with a coding agent]
 | AWS CLI, boto3, AWS APIs | [runpodctl](/runpodctl/overview), the [Runpod SDK](/sdk/overview), [REST API v2](/api-reference-v2/overview) | One API at `https://api.runpod.io/v2`. |
 | IAM users, roles, SigV4 | [API keys](/get-started/credentials) sent as a Bearer token | Keys can be scoped as All, Restricted, or Read Only. |
 | AWS Organizations, IAM Identity Center | Teams and [organizations](/organizations/orgs-overview) | Organizations are in beta and provisioned by Runpod. They have built-in roles (admin, billing, developer, contributor) and custom roles. |
-| CloudWatch Logs and metrics | `runpodctl pod logs`, `runpodctl serverless logs`, endpoint metrics | Serverless endpoint logs are kept for 90 days. Worker logs are removed when the worker terminates. To keep longer history, ship logs from your container to CloudWatch or another log service. |
+| CloudWatch Logs and metrics | `runpodctl pod logs`, `runpodctl serverless logs`, endpoint metrics | Serverless endpoint logs are kept for 32 days. Worker logs are removed when the worker terminates. To keep longer history, ship logs from your container to CloudWatch or another log service. |
 
 ## What's different
 
@@ -75,7 +75,7 @@ On the Runpod side:
 - **IAM roles and instance profiles.** A Pod or worker has no AWS identity. Workaround: create a narrowly scoped IAM user or role, store its keys as Runpod secrets, and inject them as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. These are long-lived credentials that work from anywhere, so limit the policy to the buckets and actions the workload needs and rotate the keys. For single objects, pass presigned S3 URLs in the request instead of credentials.
 - **KMS and customer-managed keys.** The Runpod S3-compatible API doesn't support bucket policies or ACLs, so there's nowhere to attach a KMS key policy. Runpod can encrypt a Pod's volume disk with a key it manages, but bring-your-own-key isn't supported, and container disks and network volumes can't be encrypted this way. Workaround: keep regulated data in S3 under your KMS keys and read it at run time, or encrypt before writing to a volume.
 - **Multi-model endpoints, production variants, shadow variants, Model Monitor.** One Runpod endpoint runs one image. Workaround: one endpoint per model, a router in your own code inside a load balancing worker, and [rolling releases](/serverless/endpoints/rolling-releases) for updates.
-- **Bedrock features beyond inference** (Guardrails, Knowledge Bases, Agents) and models that are only offered through Bedrock. A vLLM endpoint serves open-weight models, and Public Endpoints serve the listed models. Keep the other calls on Bedrock.
+- **Bedrock features beyond inference** (Guardrails, Knowledge Bases, Agents) and models that are only offered through Bedrock. A vLLM endpoint serves open-weight models, and Model APIs serve the listed models. Keep the other calls on Bedrock.
 - **Capacity Blocks, Capacity Reservations, and Savings Plans.** Runpod has no self-serve future-dated reservation, and its savings plans can no longer be purchased. A running on-demand Pod isn't displaced by other users, but a stopped Pod releases its GPU, so starting it again depends on stock at that moment. For committed capacity, talk to Runpod sales.
 - **Spot Instances.** runpodctl, REST API v2, and the Terraform provider create on-demand Pods. Workaround: run Spot-style batch work on on-demand Pods that you delete when the job ends, or on a Serverless queue endpoint that scales to zero. Keep checkpointing to a network volume so a job can resume on a new Pod.
 - **Compliance controls as IAM policy.** Runpod expresses placement as deploy-time filters instead: Secure Cloud runs in T3 and T4 data centers with partners that hold SOC 2, ISO 27001, and PCI DSS certifications, and `runpodctl pod create` accepts `--country-code` and `--compliance` to restrict where a Pod lands. See [Security and compliance](/references/security-and-compliance).
@@ -181,7 +181,7 @@ Create an account, add credits, and [create an API key](/get-started/credentials
 # runpodctl
 curl -fsSL https://cli.runpod.net | sudo bash
 
-# Runpod SDK (Python 3.10 to 3.14), which includes the rp CLI
+# Runpod SDK (Python 3.11 to 3.14), which includes the rp CLI
 pip install runpod
 
 # Authenticate both
@@ -207,7 +207,7 @@ runpodctl datacenter list
 | SageMaker real-time endpoint built on `inference.py` (`model_fn`, `predict_fn`) | Serverless queue endpoint | A handler wraps the same functions. You get queueing and retries. |
 | SageMaker asynchronous inference, batch transform, AWS Batch array jobs | Serverless queue endpoint | Submit with `/run`, receive results by webhook, scale to zero between batches. |
 | SageMaker training or processing job launched from code | `@app.task` in the Runpod SDK, or a Pod | One ephemeral Pod per call. |
-| Bedrock on-demand calls to an open-weight model | Public Endpoint, if the model is [listed](/public-endpoints/reference) | No deployment to manage. |
+| Bedrock on-demand calls to an open-weight model | Model API, if the model is [listed](/public-endpoints/reference) | No deployment to manage. |
 | Bedrock Provisioned Throughput, Custom Model Import, JumpStart LLM endpoints | Serverless vLLM endpoint | OpenAI-compatible API on your own workers, with your own weights. |
 | ParallelCluster or HyperPod Slurm cluster | Instant Cluster with Slurm | Multi-node, high-speed networking between nodes. |
 | ECS or EKS GPU services | Serverless endpoint, or Pods through SkyPilot or dstack | Pick Serverless when the service is request driven. |
@@ -665,7 +665,7 @@ Load balancing endpoints accept only the `REQUEST_COUNT` scaler. The response in
 
 ### Deploy an LLM endpoint
 
-For Bedrock and JumpStart replacements, check the [Public Endpoint model reference](/public-endpoints/reference) first. If your model is listed, there is nothing to deploy. Otherwise deploy the vLLM worker from the Hub with your model:
+For Bedrock and JumpStart replacements, check the [Model API model reference](/public-endpoints/reference) first. If your model is listed, there is nothing to deploy. Otherwise deploy the vLLM worker from the Hub with your model:
 
 ```bash
 runpodctl hub search vllm
@@ -780,7 +780,7 @@ SageMaker asynchronous inference reads the request from S3, writes the result to
 
 ### Replace Bedrock calls
 
-The Converse API has its own request shape. Runpod's vLLM workers and LLM Public Endpoints use the OpenAI Chat Completions shape, so the request needs translating.
+The Converse API has its own request shape. Runpod's vLLM workers and LLM Model APIs use the OpenAI Chat Completions shape, so the request needs translating.
 
 <Tabs>
   <Tab title="Before: Bedrock Converse">
@@ -837,7 +837,7 @@ The Converse API has its own request shape. Runpod's vLLM workers and LLM Public
 | `usage.inputTokens`, `usage.outputTokens` | `usage.prompt_tokens`, `usage.completion_tokens` |
 | `converse_stream` | `stream=True` |
 
-For a Public Endpoint, use the model's slug in place of `ENDPOINT_ID`, for example `https://api.runpod.ai/v2/qwen3-32b-awq/openai/v1`. If you already call Bedrock through its OpenAI-compatible Chat Completions endpoint, the change is the base URL, the API key, and the model name. Code that uses `invoke_model` with a model's native body needs the same translation as Converse, starting from that model's request format. Tool use and model-specific fields depend on the model and vLLM settings, so test them before cutover.
+For a Model API, use the model's slug in place of `ENDPOINT_ID`, for example `https://api.runpod.ai/v2/qwen3-32b-awq/openai/v1`. If you already call Bedrock through its OpenAI-compatible Chat Completions endpoint, the change is the base URL, the API key, and the model name. Code that uses `invoke_model` with a model's native body needs the same translation as Converse, starting from that model's request format. Tool use and model-specific fields depend on the model and vLLM settings, so test them before cutover.
 
 ### Replace control-plane automation
 
@@ -859,7 +859,7 @@ Scripts and CI jobs that manage AWS resources move to runpodctl or REST API v2. 
     Move traffic in steps behind a flag or a weighted route in your own gateway. Keep the AWS endpoint until Runpod has carried full load through a peak.
   </Step>
   <Step title="Set a cost guard on Runpod">
-    Cap `--workers-max`, set an idle timeout and an execution timeout on each endpoint, and stop or delete Pods you aren't using. A stopped Pod still bills for its volume disk. Runpod accounts have a default spend limit of \$80 per hour across all resources. Turn on low balance notifications in [billing](/accounts-billing/billing), and review spend with `runpodctl billing pods` and `runpodctl billing serverless`.
+    Cap `--workers-max`, set an idle timeout and an execution timeout on each endpoint, and stop or delete Pods you aren't using. A stopped Pod still bills for its volume disk. Runpod accounts have a default spend limit of \$80 per hour across all resources, which a paid [usage tier](/accounts-billing/usage-tiers) raises. Your usage tier also limits how many GPUs and vCPUs you can run at once. Turn on low balance notifications in [billing](/accounts-billing/billing), and review spend with `runpodctl billing pods` and `runpodctl billing serverless`.
   </Step>
   <Step title="Shut down AWS resources">
     Delete what you replaced, in this order. Deleting a SageMaker endpoint doesn't delete its endpoint configuration or model, and terminating an instance doesn't always delete its volumes.
@@ -1326,7 +1326,7 @@ Use the runpod-cloud-migrate skill to migrate our AWS GPU workloads to Runpod.
    sagemaker-runtime and bedrock-runtime calls, SageMaker inference scripts
    (model_fn, /invocations, /opt/ml), and aws_instance or aws_sagemaker_* Terraform.
 2. Show me a plan: each workload, its Runpod target (Pod, queue endpoint, load
-   balancing endpoint, Public Endpoint, vLLM endpoint, or Instant Cluster), the GPU
+   balancing endpoint, Model API, vLLM endpoint, or Instant Cluster), the GPU
    type or pool, where its data will live, what stays on AWS, and a cost estimate
    from current Runpod pricing. List every gap that needs my decision (VPC-only
    resources, IAM roles, KMS, multi-model endpoints).

@@ -4,7 +4,7 @@ sidebarTitle: "Google Cloud"
 description: "Move GPU training, inference, and batch workloads from Compute Engine, Vertex AI, Cloud Run, and GKE to Runpod, and keep the rest on Google Cloud."
 ---
 
-This guide is for teams that run GPU workloads on Google Cloud and want to move the GPU-heavy part (training, inference, batch) to Runpod. Most teams keep their data, identity, and the rest of the application on Google Cloud, so the guide covers that hybrid setup first and a full exit second. [Compute Engine](https://docs.cloud.google.com/compute/docs/gpus) GPU VMs map to [Pods](/pods/overview), [Vertex AI](https://docs.cloud.google.com/vertex-ai/docs/predictions/get-online-predictions) endpoints and [Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/gpu) GPU services map to [Serverless](/serverless/overview) endpoints, managed model APIs map to [Public Endpoints](/public-endpoints/overview), and Slurm clusters map to [Instant Clusters](/instant-clusters/slurm-clusters). When you finish, your workload runs on Runpod, your callers use a Runpod API key, and the Google Cloud resources you replaced are shut down.
+This guide is for teams that run GPU workloads on Google Cloud and want to move the GPU-heavy part (training, inference, batch) to Runpod. Most teams keep their data, identity, and the rest of the application on Google Cloud, so the guide covers that hybrid setup first and a full exit second. [Compute Engine](https://docs.cloud.google.com/compute/docs/gpus) GPU VMs map to [Pods](/pods/overview), [Vertex AI](https://docs.cloud.google.com/vertex-ai/docs/predictions/get-online-predictions) endpoints and [Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/gpu) GPU services map to [Serverless](/serverless/overview) endpoints, managed model APIs map to [Model APIs](/public-endpoints/overview), and Slurm clusters map to [Instant Clusters](/instant-clusters/slurm-clusters). When you finish, your workload runs on Runpod, your callers use a Runpod API key, and the Google Cloud resources you replaced are shut down.
 
 <Tip>
 You can hand this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -27,7 +27,7 @@ Google's documentation now calls Vertex AI "Gemini Enterprise Agent Platform". T
 | Vertex AI batch inference | Queue endpoint with `/run` and webhooks | You submit one job per input (or per chunk) and collect results by webhook or `/status`. |
 | Vertex AI custom training jobs | Pod, or `@app.task` in the [Runpod SDK](/sdk/overview) | `@app.task` provisions one Pod per call and terminates it when the function returns. |
 | Vertex AI Workbench, Colab Enterprise | Pod with JupyterLab | See [Connect to a Pod](/pods/connect-to-a-pod). |
-| Model Garden model APIs, the OpenAI-compatible Chat Completions endpoint | [Public Endpoints](/public-endpoints/overview) or a Serverless [vLLM endpoint](/serverless/vllm/overview) | Public Endpoints cover only the models listed in the [model reference](/public-endpoints/reference). |
+| Model Garden model APIs, the OpenAI-compatible Chat Completions endpoint | [Model APIs](/public-endpoints/overview) or a Serverless [vLLM endpoint](/serverless/vllm/overview) | Model APIs cover only the models listed in the [model reference](/public-endpoints/reference). |
 | Cloud Run service with a GPU | Serverless load-balancing endpoint | Closest match. See [What works differently](#what-works-differently) for the contract differences. |
 | Cloud Run job, Batch job | Queue endpoint or `@app.task` | Use a queue endpoint for many short tasks, `@app.task` for run-to-completion jobs. |
 | GKE GPU node pools, Autopilot GPU Pods | Serverless endpoints or Pods, or [SkyPilot](/integrations/skypilot) and [dstack](/integrations/dstack) | Runpod runs containers directly. There's no Kubernetes API. |
@@ -163,7 +163,7 @@ Create an API key on the [Credentials page](/get-started/credentials), then inst
 # runpodctl (or: brew install runpod/runpodctl/runpodctl)
 curl -fsSL https://cli.runpod.net | sudo bash
 
-# Runpod SDK for Python 3.10 to 3.14, which includes the rp CLI
+# Runpod SDK for Python 3.11 to 3.14, which includes the rp CLI
 pip install runpod
 
 # Store your API key in ~/.runpod/config.toml
@@ -186,12 +186,12 @@ Pick a Runpod target for each workload from your inventory.
 | Vertex AI endpoint whose requests run for minutes, or that must never drop a request | Serverless queue endpoint | Queueing, retries, async `/run`, webhooks. |
 | Vertex AI batch inference, Cloud Run jobs, Batch jobs | Serverless queue endpoint, or `@app.task` | Fan out with `/run`. Use `@app.task` for one large job. |
 | Self-hosted LLM on Vertex AI, Cloud Run, or GKE | Serverless [vLLM endpoint](/serverless/vllm/get-started) | OpenAI-compatible route with no server code to write. |
-| Calls to Model Garden open models | [Public Endpoint](/public-endpoints/overview), if the model is listed | No deployment. Otherwise deploy the model on a vLLM endpoint. |
+| Calls to Model Garden open models | [Model API](/public-endpoints/overview), if the model is listed | No deployment. Otherwise deploy the model on a vLLM endpoint. |
 | GKE GPU Deployment behind a Service | Serverless load-balancing endpoint | One container per worker. Sidecars need to be merged into the image. |
 | GKE batch Jobs, multi-cloud schedulers | Queue endpoint, or SkyPilot or dstack on Pods | |
 | Slurm cluster from Cluster Toolkit, multi-node training | Instant Cluster | Check stock for your GPU type and region first. |
 
-Check the [Public Endpoints reference](/public-endpoints/reference) for the hosted models Runpod offers. Keep calls to models that aren't listed there on Google Cloud, or move them to an open model you deploy yourself.
+Check the [Model APIs reference](/public-endpoints/reference) for the hosted models Runpod offers. Keep calls to models that aren't listed there on Google Cloud, or move them to an open model you deploy yourself.
 
 ### Map your GPUs
 
@@ -714,9 +714,9 @@ curl -s -X POST https://api.runpod.ai/v2/ENDPOINT_ID/runsync \
 
 For batch work, post each input to `/run` with a `webhook` URL and let Runpod call you when each job completes. See [Send API requests](/serverless/endpoints/send-requests).
 
-### Public Endpoint or vLLM endpoint
+### Model API or vLLM endpoint
 
-To replace calls to a Model Garden open model, check whether the model is in the [Public Endpoints reference](/public-endpoints/reference). If it is, there's nothing to deploy. If it isn't, deploy it on a vLLM endpoint from the Hub.
+To replace calls to a Model Garden open model, check whether the model is in the [Model APIs reference](/public-endpoints/reference). If it is, there's nothing to deploy. If it isn't, deploy it on a vLLM endpoint from the Hub.
 
 ```bash
 runpodctl hub search vllm
@@ -871,7 +871,7 @@ response = client.chat.completions.create(
 )
 ```
 
-On Runpod, change the base URL, API key, and model name. This example uses the Qwen3 32B AWQ Public Endpoint.
+On Runpod, change the base URL, API key, and model name. This example uses the Qwen3 32B AWQ Model API.
 
 ```python
 import os
@@ -984,7 +984,7 @@ The [Runpod Terraform provider](/integrations/terraform/overview) 2.x (`runpod/r
 | `scheduling` (`provisioning_model`, `on_host_maintenance`) | No argument | Pods are on-demand. |
 | `google_compute_instance_template` with `google_compute_instance_group_manager` | `runpod_template` with `runpod_serverless_endpoint` | `workers_min` and `workers_max` replace the group size and autoscaler. |
 | `google_vertex_ai_endpoint` and its deployed models | `runpod_serverless_endpoint` | One resource covers the endpoint, the container, and scaling. |
-| `google_vertex_ai_endpoint_with_model_garden_deployment` | `runpod_serverless_endpoint` running vLLM | Or no resource, if a Public Endpoint serves the model. |
+| `google_vertex_ai_endpoint_with_model_garden_deployment` | `runpod_serverless_endpoint` running vLLM | Or no resource, if a Model API serves the model. |
 | `google_vertex_ai_custom_job` | `runpod_pod`, or `@app.task` outside Terraform | Run-to-completion jobs fit the SDK better than Terraform state. |
 | `google_cloud_run_v2_service` with a GPU | `runpod_template` and `runpod_serverless_endpoint` (`endpoint_type = "LOAD_BALANCER"`) | See the example below. |
 | `google_cloud_run_v2_job` | `runpod_serverless_endpoint` (`endpoint_type = "QUEUE"`) | |
@@ -1394,7 +1394,7 @@ A coding agent can run this migration with the Runpod skills and MCP server.
        paths, google_* Terraform resources). Then list the live GPU resources with read-only
        gcloud commands. Don't change anything on Google Cloud.
     2. Show me a plan: each workload, its Runpod target (Pod, queue endpoint, load-balancing
-       endpoint, Public Endpoint, Instant Cluster, or @app.task), the GPU mapping, the storage
+       endpoint, Model API, Instant Cluster, or @app.task), the GPU mapping, the storage
        plan, what stays on Google Cloud, and how Runpod will authenticate back to it. Include a
        cost estimate from the live Runpod catalog and flag anything with no direct equivalent
        (VPC, IAM service accounts, CMEK, Spot).

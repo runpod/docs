@@ -4,7 +4,7 @@ sidebarTitle: "Together AI"
 description: "Move Together AI serverless models, dedicated endpoints, fine-tunes, batch jobs, and GPU clusters to Runpod."
 ---
 
-This guide is for teams that call [Together AI](https://docs.together.ai/intro) from production code and want to run the same workloads on Runpod. Together's [serverless models](https://docs.together.ai/docs/serverless/overview) map to Runpod [Public Endpoints](/public-endpoints/overview) where Runpod hosts the same model family, and to your own [vLLM endpoint](/serverless/vllm/overview) on Runpod Serverless for every other open model. [Dedicated model inference](https://docs.together.ai/docs/dedicated-endpoints/overview) and [dedicated container inference](https://docs.together.ai/docs/dedicated-container-inference) map to Serverless endpoints, [fine-tuning](https://docs.together.ai/docs/fine-tuning/overview) maps to a Pod, the [batch API](https://docs.together.ai/docs/inference/batch/overview) maps to Serverless batch jobs, and [GPU clusters](https://docs.together.ai/docs/gpu-clusters-overview) map to Instant Clusters. At the end, your application calls a Runpod base URL with a Runpod API key, and nothing is left billing on Together.
+This guide is for teams that call [Together AI](https://docs.together.ai/intro) from production code and want to run the same workloads on Runpod. Together's [serverless models](https://docs.together.ai/docs/serverless/overview) map to Runpod [Model APIs](/public-endpoints/overview) where Runpod hosts the same model family, and to your own [vLLM endpoint](/serverless/vllm/overview) on Runpod Serverless for every other open model. [Dedicated model inference](https://docs.together.ai/docs/dedicated-endpoints/overview) and [dedicated container inference](https://docs.together.ai/docs/dedicated-container-inference) map to Serverless endpoints, [fine-tuning](https://docs.together.ai/docs/fine-tuning/overview) maps to a Pod, the [batch API](https://docs.together.ai/docs/inference/batch/overview) maps to Serverless batch jobs, and [GPU clusters](https://docs.together.ai/docs/gpu-clusters-overview) map to Instant Clusters. At the end, your application calls a Runpod base URL with a Runpod API key, and nothing is left billing on Together.
 
 Together is an API-first inference company and Runpod is a GPU cloud, so most of this migration is a change of operating model: you stop choosing a model string from a catalog and start running a model on workers you size and scale. The guide is explicit about where that costs you something.
 
@@ -16,7 +16,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 
 | Together AI | Runpod equivalent | Notes |
 | --- | --- | --- |
-| [Serverless models](https://docs.together.ai/docs/serverless/models) (chat, image, video, audio), called by model string | [Public Endpoints](/public-endpoints/reference) for the model families Runpod hosts. A [vLLM endpoint](/serverless/vllm/overview) on Serverless for any other open LLM. | Together's serverless catalog is much larger than the Public Endpoints catalog. For most models, the answer is your own endpoint. |
+| [Serverless models](https://docs.together.ai/docs/serverless/models) (chat, image, video, audio), called by model string | [Model APIs](/public-endpoints/reference) for the model families Runpod hosts. A [vLLM endpoint](/serverless/vllm/overview) on Serverless for any other open LLM. | Together's serverless catalog is much larger than the Model APIs catalog. For most models, the answer is your own endpoint. |
 | [Dedicated model inference](https://docs.together.ai/docs/dedicated-endpoints/concepts) (endpoint, deployment, replica) | Serverless endpoint running the vLLM worker, with [active workers](/serverless/endpoints/endpoint-configurations#active-workers) set to keep it warm | A Together replica is a Runpod worker. `minReplicas` and `maxReplicas` become active workers and max workers. |
 | Deployment profile and config (`cr_...`), instance type (`1xnvidia-h100-80gb`) | GPU pool or GPU type on the endpoint, plus vLLM [environment variables](/serverless/vllm/environment-variables) | Together publishes certified model and hardware pairings. On Runpod you pick the GPU and the engine settings. |
 | Autoscaling on `inflight_requests`, latency, or utilization metrics | Autoscaling on [queue delay or request count](/serverless/endpoints/endpoint-configurations#auto-scaling-type) | Runpod has two scaling signals. |
@@ -31,10 +31,10 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 | Jig secrets | [Secrets](/pods/templates/secrets) and endpoint environment variables | |
 | [Code sandbox](https://docs.together.ai/docs/together-code-sandbox) | A CPU or GPU [Pod](/pods/overview) | See [What has no direct equivalent](#what-has-no-direct-equivalent). |
 | Regions (placement profiles, `us-api.together.ai`) | [Data centers](/serverless/endpoints/endpoint-configurations#data-centers) on the endpoint | You choose data centers on each endpoint you create. |
-| Per-token, per-megapixel, per-second serverless billing | Public Endpoints bill per token or per output. Serverless bills [per second of worker time](/serverless/pricing). | The unit changes for anything you host yourself. See [What works differently](#what-works-differently). |
+| Per-token, per-megapixel, per-second serverless billing | Model APIs bill per token or per output. Serverless bills [per second of worker time](/serverless/pricing). | The unit changes for anything you host yourself. See [What works differently](#what-works-differently). |
 | Per-minute billing per ready replica | Per-second billing from worker start to worker stop | Runpod bills model load time and the idle timeout window. Together doesn't bill provisioning or cold-start time. |
 | Reserved capacity, provisioned throughput | Active workers, and custom pricing through sales | |
-| Prepaid credits, cut-off at zero balance | Prepaid credits, plus a default [spend limit](/accounts-billing/billing#spending-limits) per hour | |
+| Prepaid credits, cut-off at zero balance | Prepaid credits, plus a default [spend limit](/accounts-billing/billing#spending-limits) per hour and [concurrency limits](/accounts-billing/usage-tiers) set by your usage tier | |
 | `tg` CLI (`together[cli]`) | [`runpodctl`](/runpodctl/overview), and the `rp` CLI for apps written with the Runpod SDK | |
 | `together` Python SDK, `together-ai` TypeScript SDK | The OpenAI SDKs against a Runpod base URL, the [Runpod SDK](/sdk/overview) (`pip install runpod`), and [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk) for the Vercel AI SDK | |
 | Management API at `https://api.together.ai` | [REST API v2](/api-reference-v2/overview) at `https://api.runpod.io/v2` | |
@@ -47,11 +47,11 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 
 ### What works differently
 
-**You deploy the model before you call it.** On Together serverless, a model string is enough. On Runpod, unless the model is a Public Endpoint, you create a Serverless endpoint first and call its endpoint ID. Plan for one endpoint per model you use.
+**You deploy the model before you call it.** On Together serverless, a model string is enough. On Runpod, unless the model is a Model API, you create a Serverless endpoint first and call its endpoint ID. Plan for one endpoint per model you use.
 
 **The base URL carries the endpoint.** Together uses one base URL (`https://api.together.ai/v1`, or `https://api-inference.together.ai/v1` for dedicated endpoints) and selects the model with the `model` field. A Runpod vLLM endpoint has its own base URL, `https://api.runpod.ai/v2/ENDPOINT_ID/openai/v1`, and `model` must be the Hugging Face ID you deployed or the name you set with `OPENAI_SERVED_MODEL_NAME_OVERRIDE`. Code that switches models by changing one string needs a small routing table from model to base URL.
 
-**Billing moves from tokens to worker seconds.** A self-hosted endpoint bills for every second a worker runs: loading the model, processing requests, and waiting out the idle timeout. Token counts don't appear on the bill. Whether that works in your favor depends on utilization: a worker that batches many concurrent requests spreads its cost across all of them, and a worker that wakes up for one short request pays for the cold start too. Measure with your own traffic before you commit. Public Endpoints keep usage-based pricing.
+**Billing moves from tokens to worker seconds.** A self-hosted endpoint bills for every second a worker runs: loading the model, processing requests, and waiting out the idle timeout. Token counts don't appear on the bill. Whether that works in your favor depends on utilization: a worker that batches many concurrent requests spreads its cost across all of them, and a worker that wakes up for one short request pays for the cold start too. Measure with your own traffic before you commit. Model APIs keep usage-based pricing.
 
 **Cold starts are yours to manage.** Together serverless models are always loaded. A Runpod endpoint with zero active workers scales to zero, and the first request after that waits for a worker to start and load the weights. A synchronous request that waits on a cold worker can exceed the gateway's time limit and fail with a 524. You control this with active workers (always warm, always billed), the idle timeout, [cached models](/serverless/endpoints/model-caching), and FlashBoot. See [Step 6](#step-6-deploy-on-runpod).
 
@@ -67,7 +67,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 
 | On Together AI | On Runpod |
 | --- | --- |
-| A serverless catalog of 100+ models callable with no deployment | Public Endpoints cover a smaller set. Deploy other open models yourself on Serverless. Proprietary models that Together resells (for example, image and video models from third-party providers) are only available on Runpod if they're listed as a [Public Endpoint](/public-endpoints/reference). |
+| A serverless catalog of 100+ models callable with no deployment | Model APIs cover a smaller set. Deploy other open models yourself on Serverless. Proprietary models that Together resells (for example, image and video models from third-party providers) are only available on Runpod if they're listed as a [Model API](/public-endpoints/reference). |
 | Certified deployment profiles (model, quantization, hardware, and optimizations chosen for you) | No equivalent. Use the [vLLM GPU sizing guidance](/serverless/vllm/configuration#gpu-selection) and test. |
 | Traffic splitting, A/B tests, shadow experiments, and metric-gated rollouts on one endpoint | No built-in equivalent. Run two endpoints and split traffic in your own gateway or client. Changing an endpoint's image or environment rolls workers to a new release. |
 | `/v1/embeddings` and `/v1/rerank` on dedicated endpoints | The vLLM worker documents `/chat/completions`, `/completions`, and `/models`. For embeddings or reranking, run an embedding server on a [load balancing endpoint](/serverless/load-balancing/overview), or look for an embedding worker in the [Hub](/hub/overview). |
@@ -173,7 +173,7 @@ Install `runpodctl` to create and manage resources from your terminal, and the R
 curl -fsSL https://cli.runpod.net | sudo bash
 runpodctl doctor
 
-# Runpod SDK 2.x for Python 3.10 to 3.14, which includes the rp CLI
+# Runpod SDK 2.x for Python 3.11 to 3.14, which includes the rp CLI
 pip install runpod
 ```
 
@@ -185,15 +185,15 @@ Use this table for every item in your inventory.
 
 | What you run on Together AI | Where it lands on Runpod |
 | --- | --- |
-| A serverless chat model that Runpod hosts as a Public Endpoint | [Public Endpoint](/public-endpoints/reference), through its OpenAI-compatible route. No deployment. |
+| A serverless chat model that Runpod hosts as a Model API | [Model API](/public-endpoints/reference), through its OpenAI-compatible route. No deployment. |
 | Any other open chat or completion model | Serverless queue-based endpoint running the [vLLM worker](/serverless/vllm/overview), scaled to zero when idle. |
 | A dedicated endpoint with `minReplicas` of 1 or more | The same vLLM endpoint with active workers set to the same number. |
 | A fine-tuned model or LoRA adapter served on a dedicated endpoint | vLLM endpoint that loads the weights from Hugging Face or a network volume. |
 | A model whose vLLM version is newer than the Hub worker's, or a custom server | Serverless [load balancing endpoint](/serverless/load-balancing/overview) running your own image. |
-| A serverless image or video model that Runpod hosts | Public Endpoint, through the native `/run` and `/runsync` API. |
+| A serverless image or video model that Runpod hosts | Model API, through the native `/run` and `/runsync` API. |
 | Other image or video models | A ComfyUI worker from the [Hub](/hub/overview), or your own handler on a queue-based endpoint. |
 | Speech-to-text (Whisper) | A Whisper worker from the Hub on a queue-based endpoint. |
-| Text-to-speech | A Public Endpoint if one of the listed text-to-speech models fits, otherwise your own handler on a queue-based endpoint. |
+| Text-to-speech | A Model API if one of the listed text-to-speech models fits, otherwise your own handler on a queue-based endpoint. |
 | Embeddings or rerank on a dedicated endpoint | Load balancing endpoint running an embedding server, or a Hub embedding worker. |
 | Batch API jobs | [Batch jobs](/serverless/batch-jobs) on your vLLM endpoint, or `/run` with webhooks. |
 | A Sprocket worker in queue mode | Queue-based endpoint with a handler function. |
@@ -201,14 +201,14 @@ Use this table for every item in your inventory.
 | A fine-tuning job | A GPU Pod, the [fine-tuning Pod](/fine-tune), or `@app.task` in the Runpod SDK (one Pod per call that runs to completion). |
 | A Slurm GPU cluster | [Instant Cluster](/instant-clusters/slurm-clusters) with managed Slurm. |
 | A Kubernetes GPU cluster used for distributed training | Instant Cluster with [PyTorch](/instant-clusters/pytorch) or Slurm. |
-| A Kubernetes GPU cluster used for serving | Serverless endpoints, or an Instant Cluster with [Ray and vLLM](/instant-clusters/ray-vllm) for models that span nodes. |
+| A Kubernetes GPU cluster used for serving | Serverless endpoints, or an Instant Cluster with [Ray, vLLM, and LiteLLM](/instant-clusters/ray-litellm) for models that span nodes. |
 | A code sandbox | A Pod. |
 
-### Model map for Public Endpoints
+### Model map for Model APIs
 
-These are the Together serverless model strings that have a Public Endpoint in the same family, based on the Runpod [model reference](/public-endpoints/reference) and model pages. Versions and parameters differ between the two platforms, so read the linked page before you switch. Every Together model not in this table lands on your own endpoint.
+These are the Together serverless model strings that have a Model API in the same family, based on the Runpod [model reference](/public-endpoints/reference) and model pages. Versions and parameters differ between the two platforms, so read the linked page before you switch. Every Together model not in this table lands on your own endpoint.
 
-| Together model string | Runpod Public Endpoint | How you call it |
+| Together model string | Runpod Model API | How you call it |
 | --- | --- | --- |
 | `moonshotai/Kimi-K3` | [Moonshot Kimi](/public-endpoints/models/moonshot-kimi), `model` set to `kimi-k3` | OpenAI-compatible: `https://api.runpod.ai/v2/moonshot-kimi/openai/v1` |
 | `moonshotai/Kimi-K3.1-Pro` | [Moonshot Kimi](/public-endpoints/models/moonshot-kimi), `model` set to `kimi-k3.1-pro` | Same base URL as above |
@@ -223,7 +223,7 @@ These are the Together serverless model strings that have a Public Endpoint in t
 | `vidu/vidu-q3` | [Vidu Q3 T2V](/public-endpoints/models/vidu-q3-t2v) and [Vidu Q3 I2V](/public-endpoints/models/vidu-q3-i2v) | Native: `https://api.runpod.ai/v2/vidu-q3-t2v/runsync` |
 | Wan video models (`Wan-AI/wan2.7-...`) | WAN 2.1 to 2.6 video endpoints, which are earlier versions | Native. See the [model reference](/public-endpoints/reference). |
 
-Runpod's text catalog also includes [IBM Granite 4.0](/public-endpoints/models/granite-4), and its audio catalog has [Chatterbox Turbo](/public-endpoints/models/chatterbox-turbo) and [Minimax Speech 02 HD](/public-endpoints/models/minimax-speech) for text-to-speech. None of Together's serverless text-to-speech or speech-to-text models has a Public Endpoint with the same model. The catalog changes, so check the [Hub](https://console.runpod.io/hub?tabSelected=public_endpoints) for the current list.
+Runpod's text catalog also includes [IBM Granite 4.0](/public-endpoints/models/granite-4), and its audio catalog has [Chatterbox Turbo](/public-endpoints/models/chatterbox-turbo) and [Minimax Speech 02 HD](/public-endpoints/models/minimax-speech) for text-to-speech. None of Together's serverless text-to-speech or speech-to-text models has a Model API with the same model. The catalog changes, so check the [Hub](https://console.runpod.io/hub?tabSelected=public_endpoints) for the current list.
 
 ### GPU map
 
@@ -418,7 +418,7 @@ For GPU clusters, copy the contents of each shared volume to a Runpod network vo
 
 ## Step 6: Deploy on Runpod
 
-### Public Endpoints
+### Model APIs
 
 There's nothing to deploy. Confirm your account has credits, then go to [Step 7](#step-7-update-the-code-that-calls-together-ai).
 
@@ -449,7 +449,7 @@ This is the landing spot for most Together serverless models and all dedicated e
     `--hub-id` pulls the worker image, container disk size, and default environment from the Hub release, and `--env` overrides individual values. `--gpu-id` accepts a pool ID or a GPU type ID; set it explicitly so the endpoint runs on the hardware you sized for. `--model-reference` attaches the Hugging Face model as a cached model: the `:main` suffix is the branch, tag, or revision, and the flag requires a GPU endpoint. The command prints the endpoint ID. For a gated or private model, store the token as a [secret](/pods/templates/secrets) named `hf_token` and add `--env HF_TOKEN='{{ RUNPOD_SECRET_hf_token }}'`, so the token itself never appears in the command or the endpoint configuration.
   </Tab>
   <Tab title="Console">
-    Open the [vLLM worker](https://console.runpod.io/hub/runpod-workers/worker-vllm) in the Hub and click **Deploy**. Enter the Hugging Face model ID in the **Model** field, expand **Advanced** to set **Max Model Length** and other vLLM settings, click **Next**, then **Create Endpoint**. The full walkthrough is in the [vLLM quickstart](/serverless/vllm/get-started).
+    Open the [vLLM worker](https://console.runpod.io/hub/listing/runpod-workers/worker-vllm) in the Hub and click **Deploy**. Enter the Hugging Face model ID in the **Model** field, expand **Advanced** to set **Max Model Length** and other vLLM settings, click **Next**, then **Create Endpoint**. The full walkthrough is in the [vLLM quickstart](/serverless/vllm/get-started).
   </Tab>
 </Tabs>
 
@@ -556,7 +556,7 @@ For a CPU-only worker (Jig's `gpu_type = "none"`), replace `--gpu-id` with `--co
 
 ### Image, video, and audio workers
 
-For models that aren't Public Endpoints, deploy a prebuilt worker from the Hub. Search for one, check its release and GPU pool, and deploy it the same way as the vLLM worker.
+For models that aren't Model APIs, deploy a prebuilt worker from the Hub. Search for one, check its release and GPU pool, and deploy it the same way as the vLLM worker.
 
 ```bash
 runpodctl hub search comfyui --type SERVERLESS
@@ -687,7 +687,7 @@ If you already call Together through an OpenAI client, change the API key, the b
 
 Set `max_tokens` on every request. The vLLM worker's documented default is 16 tokens, which truncates most answers. The longer client timeout covers a request that arrives while a worker is starting. To keep your existing model strings in client code, set `OPENAI_SERVED_MODEL_NAME_OVERRIDE` on the endpoint to the name your code already sends.
 
-For a model in the [Public Endpoints map](#model-map-for-public-endpoints), the change is the same, with the endpoint's slug in the base URL.
+For a model in the [Model APIs map](#model-map-for-public-endpoints), the change is the same, with the endpoint's slug in the base URL.
 
 ```python
 import os
@@ -796,11 +796,11 @@ Runpod doesn't document pointing the `together` or `together-ai` packages at a R
 
 Dedicated endpoint code changes the same way. Replace `Together(base_url="https://api-inference.together.ai")` and the endpoint string (`PROJECT_SLUG/ENDPOINT_NAME`) with the Runpod base URL and the served model name. Calls to `client.images`, `client.videos`, `client.audio`, `client.rerank`, `client.batches`, `client.files`, `client.fine_tuning`, and `client.endpoints` have no drop-in replacement and are covered below.
 
-If you use the Vercel AI SDK, replace the Together provider with [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk), which works with Public Endpoints and with your own endpoint IDs.
+If you use the Vercel AI SDK, replace the Together provider with [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk), which works with Model APIs and with your own endpoint IDs.
 
 ### Feature parity for the OpenAI-compatible surface
 
-| Feature | Together AI | Runpod vLLM endpoint | Runpod Public Endpoints |
+| Feature | Together AI | Runpod vLLM endpoint | Runpod Model APIs |
 | --- | --- | --- | --- |
 | Chat completions | Supported | Supported (`/chat/completions`) | OpenAI-compatible route documented for Qwen3 32B AWQ and Moonshot Kimi. Granite 4.0 documents the native API only. |
 | Text completions | Supported (legacy) | Supported (`/completions`) | Native `prompt` input on Qwen3 32B AWQ. For the OpenAI route, see the model page. |
@@ -837,7 +837,7 @@ response = client.images.generate(
 print(response.data[0].url)
 ```
 
-After, against a Public Endpoint:
+After, against a Model API:
 
 ```python
 import os
@@ -857,7 +857,7 @@ result = response.json()
 print(result["output"]["result"])
 ```
 
-Each Public Endpoint defines its own input and output fields, so check the model page. Qwen Image returns the image URL in `output.result`, as most image and video models do, and the Flux models return it in `output.image_url`. Input names such as `size`, `width`, `height`, or `aspect_ratio` also vary by model. Output URLs expire after 7 days, so download anything you need to keep. Together's video API already uses submit and poll (`client.videos.create`, then `client.videos.retrieve` until `completed`). On Runpod, submit with `/run`, poll `/status/JOB_ID` until `COMPLETED`, and read the URL from `output`.
+Each Model API defines its own input and output fields, so check the model page. Qwen Image returns the image URL in `output.result`, as most image and video models do, and the Flux models return it in `output.image_url`. Input names such as `size`, `width`, `height`, or `aspect_ratio` also vary by model. Output URLs expire after 7 days, so download anything you need to keep. Together's video API already uses submit and poll (`client.videos.create`, then `client.videos.retrieve` until `completed`). On Runpod, submit with `/run`, poll `/status/JOB_ID` until `COMPLETED`, and read the URL from `output`.
 
 ### Batch jobs
 
@@ -994,7 +994,7 @@ Then confirm that `tg endpoints ls`, `tg clusters list`, and `tg clusters storag
 | Together CLI | Runpod |
 | --- | --- |
 | `tg login`, `tg whoami` | `runpodctl doctor`, or `rp login` for the Runpod SDK |
-| `tg models public` | `runpodctl hub search`, and the [Public Endpoints reference](/public-endpoints/reference) |
+| `tg models public` | `runpodctl hub search`, and the [Model APIs reference](/public-endpoints/reference) |
 | `tg models configs MODEL_ID` | `runpodctl gpu list` |
 | `tg endpoints deploy MODEL --endpoint NAME` | `runpodctl serverless create --hub-id HUB_ID --name NAME` |
 | `tg endpoints ls` | `runpodctl serverless list` |
@@ -1157,7 +1157,7 @@ Migrate this project from Together AI to Runpod using the runpod-cloud-migrate s
 
 **Tool calls come back as plain text.** Tool calling isn't enabled for the model, or the parser doesn't match the model's format. Set `ENABLE_AUTO_TOOL_CHOICE=true` and the `TOOL_CALL_PARSER` for your model family from [Configure vLLM to work with your model](/serverless/vllm/configuration#model-specific-configurations).
 
-**Workers fail to start or run out of memory.** The model plus its KV cache doesn't fit on the GPU you chose. Together selected hardware for you, and on Runpod this is your decision. Lower `MAX_MODEL_LEN`, lower `GPU_MEMORY_UTILIZATION`, use a quantized repository, or move to a larger GPU pool. For models that take longer than the default 420 seconds to load, raise `RUNPOD_INIT_TIMEOUT`.
+**Workers fail to start or run out of memory.** The model plus its KV cache doesn't fit on the GPU you chose. Together selected hardware for you, and on Runpod this is your decision. Lower `MAX_MODEL_LEN`, lower `GPU_MEMORY_UTILIZATION`, use a quantized repository, or move to a larger GPU pool. For models that take longer to load, raise the [Initialization timeout](/serverless/endpoints/endpoint-configurations#initialization-timeout).
 
 **The endpoint stays at zero workers.** The GPU pool may be out of stock in the endpoint's data centers, or the endpoint's CUDA version constraint may exclude the machines that have stock. Add more pools, remove data center restrictions, and check the endpoint's CUDA settings. A cached model that isn't on any host yet also delays the first worker while it downloads, which shows up as a job sitting in the queue.
 
@@ -1165,7 +1165,7 @@ Migrate this project from Together AI to Runpod using the runpod-cloud-migrate s
 
 **Reasoning text is missing from streamed responses.** The field name differs between serving stacks: Together documents `reasoning` or `reasoning_content` depending on the model, and vLLM's field depends on its version. Read both fields in your client, and set `REASONING_PARSER` on the endpoint.
 
-**The bill is higher than expected at low traffic.** You're paying for worker seconds, including model load on each cold start and the idle window after each request. Check whether active workers is set above zero, how long the idle timeout is, and how often workers cold start. For a model that Runpod hosts, a Public Endpoint may fit low, bursty traffic better than your own endpoint.
+**The bill is higher than expected at low traffic.** You're paying for worker seconds, including model load on each cold start and the idle window after each request. Check whether active workers is set above zero, how long the idle timeout is, and how often workers cold start. For a model that Runpod hosts, a Model API may fit low, bursty traffic better than your own endpoint.
 
 ## Next steps
 
@@ -1176,7 +1176,7 @@ Migrate this project from Together AI to Runpod using the runpod-cloud-migrate s
   <Card title="Endpoint configurations" href="/serverless/endpoints/endpoint-configurations" icon="gear" horizontal>
     Tune active workers, scaling, timeouts, and FlashBoot.
   </Card>
-  <Card title="Public Endpoints model reference" href="/public-endpoints/reference" icon="book" horizontal>
+  <Card title="Model APIs model reference" href="/public-endpoints/reference" icon="book" horizontal>
     Browse the hosted models and their parameters.
   </Card>
   <Card title="Cached models" href="/serverless/endpoints/model-caching" icon="database" horizontal>

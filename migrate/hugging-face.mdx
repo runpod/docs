@@ -6,7 +6,7 @@ description: "Move Hugging Face Inference Endpoints, Inference Providers calls, 
 
 This guide moves where your models run, not where they live. Your models, datasets, and access tokens stay on the Hugging Face Hub, and Runpod pulls weights from the Hub by repository ID, the same way [Inference Endpoints](https://huggingface.co/docs/inference-endpoints/index) does today.
 
-It's written for teams that run production inference on Hugging Face compute. Inference Endpoints map to Runpod [Serverless](/serverless/overview) endpoints, [Inference Providers](https://huggingface.co/docs/inference-providers/index) calls map to [Public Endpoints](/public-endpoints/overview) where the model is listed, GPU [Spaces](https://huggingface.co/docs/hub/spaces-gpus) map to [Pods](/pods/overview), and [Jobs](https://huggingface.co/docs/hub/jobs) map to `@app.task` in the Runpod SDK or to a Pod. At the end, each workload runs on Runpod, your clients call Runpod URLs with a Runpod API key, and the Hugging Face compute is paused or deleted.
+It's written for teams that run production inference on Hugging Face compute. Inference Endpoints map to Runpod [Serverless](/serverless/overview) endpoints, [Inference Providers](https://huggingface.co/docs/inference-providers/index) calls map to [Model APIs](/public-endpoints/overview) where the model is listed, GPU [Spaces](https://huggingface.co/docs/hub/spaces-gpus) map to [Pods](/pods/overview), and [Jobs](https://huggingface.co/docs/hub/jobs) map to `@app.task` in the Runpod SDK or to a Pod. At the end, each workload runs on Runpod, your clients call Runpod URLs with a Runpod API key, and the Hugging Face compute is paused or deleted.
 
 <Tip>
 You can hand this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -24,7 +24,7 @@ You can hand this migration to a coding agent. See [Migrate with a coding agent]
 | Inference Endpoints Model Catalog | [Runpod Hub](/hub/overview) | Preconfigured repos you deploy as endpoints. |
 | Replicas (min and max) | Workers (active and max) | Active workers are always on. Other workers start on demand. |
 | Scale-to-zero timeout (minutes) | Idle timeout (seconds) | Runpod endpoints scale to zero by default. |
-| Inference Providers (`https://router.huggingface.co/v1`) | [Public Endpoints](/public-endpoints/overview), or your own vLLM endpoint | Public Endpoints cover the models in the [model reference](/public-endpoints/reference). |
+| Inference Providers (`https://router.huggingface.co/v1`) | [Model APIs](/public-endpoints/overview), or your own vLLM endpoint | Model APIs cover the models in the [model reference](/public-endpoints/reference). |
 | Spaces on GPU hardware | [Pod](/pods/overview) with an exposed HTTP port | The Pod proxy URL is public and unauthenticated. |
 | ZeroGPU Spaces | Queue-based endpoint behind your own UI | No direct equivalent. See [What has no direct equivalent](#what-has-no-direct-equivalent). |
 | Jobs (`hf jobs run`) | `@app.task` in the Runpod SDK, or a Pod | One Pod per call that terminates when the function returns. |
@@ -81,7 +81,7 @@ You can hand this migration to a coding agent. See [Migrate with a coding agent]
 | AWS Inferentia2 (`inf2`) instances | GPU and CPU workers | Redeploy the standard (non-Neuron) model on a GPU. |
 | Daily autoscaling schedule | Not built in | Run `runpodctl serverless update ENDPOINT_ID --workers-min N` from your scheduler. |
 | `dataParallelSize` (several model copies on one multi-GPU instance) | One model copy per worker | Use single-GPU workers and raise max workers. |
-| Inference Providers routing across many providers with `:fastest` and `:cheapest` | Public Endpoints for listed models | Deploy other models on your own vLLM endpoint. |
+| Inference Providers routing across many providers with `:fastest` and `:cheapest` | Model APIs for listed models | Deploy other models on your own vLLM endpoint. |
 | ZeroGPU (a GPU attached per function call inside a Gradio Space) | Not available | Host the UI anywhere and call a queue-based endpoint for the GPU step. |
 | OpenMetrics export | REST v2 metrics routes | Poll `/v2/serverless/ENDPOINT_ID/metrics/requests`, `/metrics/cold-starts`, and `/metrics/workers`. |
 
@@ -93,7 +93,7 @@ In the other direction, moving gives you a few things to build on: a request que
 - A Hugging Face access token with read access to every gated or private repo you serve.
 - A [Runpod account](/accounts-billing/manage-accounts) with credits and a [Runpod API key](/get-started/credentials).
 - Docker, if you're moving a custom handler or a custom container.
-- Python 3.10 to 3.14, if you use the Runpod SDK.
+- Python 3.11 to 3.14, if you use the Runpod SDK.
 
 ## Step 1: Take inventory of what you run on Hugging Face
 
@@ -199,7 +199,7 @@ The command prompts for the value. You can also create the secret on the [Secret
 | Endpoint serving embeddings or rerankers with TEI | Load balancing endpoint running the TEI image | Keeps TEI's routes and batching. |
 | Endpoint with a GGUF model on llama.cpp | Load balancing endpoint running a llama.cpp server image | The server already exposes `/health`. |
 | Endpoint with a custom container | Load balancing endpoint | Your server's paths and payloads stay the same. |
-| Inference Providers call for a model in the Public Endpoints reference | Public Endpoint | Nothing to deploy. Billed per use. |
+| Inference Providers call for a model in the Model APIs reference | Model API | Nothing to deploy. Billed per use. |
 | Inference Providers call for any other model | Serverless vLLM worker | You run the model yourself. |
 | Gradio, Streamlit, or Docker Space on GPU hardware | Pod with an exposed HTTP port | Long-running process with a URL. |
 | ZeroGPU Space | UI host of your choice plus a queue-based endpoint | The endpoint gives you a GPU per request. |
@@ -638,7 +638,7 @@ curl -X POST "https://api.runpod.io/v2/serverless" \
 
 Load balancing endpoints scale on request count. The endpoint is served at `https://ENDPOINT_ID.api.runpod.ai/`, and every path your server defines is available under it. For your own container, swap in your image and port, and set `HEALTH_CHECK_PATH` to the health route you configured on Inference Endpoints. This TEI configuration downloads the model when a worker starts, so expect a longer cold start than with a cached model.
 
-### Public Endpoint for an Inference Providers call
+### Model API for an Inference Providers call
 
 There's nothing to deploy. Check the [model reference](/public-endpoints/reference) for the model you call through `router.huggingface.co`. If it's listed, switch the client in Step 7. If it isn't, deploy it with the vLLM worker above.
 
@@ -832,7 +832,7 @@ Add retries for the cold start window. A request that arrives before a worker is
 
 ### Inference Providers clients
 
-For a model that's listed as a Public Endpoint with OpenAI compatibility, such as [Qwen3 32B](/public-endpoints/models/qwen3-32b), swap the router URL for the model's endpoint:
+For a model that's listed as a Model API with OpenAI compatibility, such as [Qwen3 32B](/public-endpoints/models/qwen3-32b), swap the router URL for the model's endpoint:
 
 <Tabs>
   <Tab title="Before (Inference Providers)">
@@ -852,7 +852,7 @@ For a model that's listed as a Public Endpoint with OpenAI compatibility, such a
     )
     ```
   </Tab>
-  <Tab title="After (Runpod Public Endpoint)">
+  <Tab title="After (Runpod Model API)">
     ```python
     import os
 
@@ -871,7 +871,7 @@ For a model that's listed as a Public Endpoint with OpenAI compatibility, such a
   </Tab>
 </Tabs>
 
-Each Public Endpoint has its own URL, so there's no single router and no provider suffix (`:fastest`, `:cheapest`, `:groq`) on the model name. The Public Endpoint may serve a different variant of the model than the provider you used (here, an AWQ quantization), so compare outputs before you switch. Image, video, and audio models use `/runsync` with an `input` object. See [Make API requests](/public-endpoints/requests).
+Each Model API has its own URL, so there's no single router and no provider suffix (`:fastest`, `:cheapest`, `:groq`) on the model name. The Model API may serve a different variant of the model than the provider you used (here, an AWQ quantization), so compare outputs before you switch. Image, video, and audio models use `/runsync` with an `input` object. See [Make API requests](/public-endpoints/requests).
 
 ### Control plane automation
 
@@ -1002,7 +1002,7 @@ The Inference Endpoints API is at `https://api.endpoints.huggingface.cloud`. Run
 | `HF_TOKEN` from Secret Env | `HF_TOKEN` from a Runpod secret |
 | TGI: `MODEL_ID`, `MAX_INPUT_LENGTH`, `MAX_TOTAL_TOKENS` | vLLM worker: `MODEL_NAME`, `MAX_MODEL_LEN` |
 | Port and health route from the container configuration | `PORT`, `PORT_HEALTH`, `HEALTH_CHECK_PATH` (load balancing endpoints) |
-| Not applicable | `RUNPOD_INIT_TIMEOUT`: seconds a worker may take to initialize (default 420) |
+| Not applicable | [Initialization timeout](/serverless/endpoints/endpoint-configurations#initialization-timeout): seconds a worker may take to initialize |
 
 ### Status map
 
@@ -1059,7 +1059,7 @@ Face Hub. Only the compute moves.
 2. For each workload, tell me the engine (vLLM, TGI, SGLang, TEI, llama.cpp,
    Inference Toolkit with handler.py, or custom container) and the Runpod target
    you propose: vLLM worker, queue-based endpoint, load balancing endpoint,
-   Public Endpoint, Pod, or @app.task.
+   Model API, Pod, or @app.task.
 3. Show me a plan with the GPU pool, worker limits, idle timeout, and a cost
    estimate for each endpoint. Wait for my approval before you create anything
    billable.
@@ -1090,7 +1090,7 @@ Face Hub. Only the compute moves.
 
 **The vLLM worker runs out of GPU memory on a model that fit before.** vLLM pre-allocates VRAM for its KV cache, and your new GPU may have less memory than the old instance. Lower `MAX_MODEL_LEN` or `GPU_MEMORY_UTILIZATION`, or move up a pool.
 
-**Workers stay Throttled or Initializing for a long time.** The selected GPU is busy in the allowed data centers, or the model is still downloading to the host. Add a second and third GPU choice, remove data center restrictions, and for large models raise `RUNPOD_INIT_TIMEOUT`.
+**Workers stay Throttled or Initializing for a long time.** The selected GPU is busy in the allowed data centers, or the model is still downloading to the host. Add a second and third GPU choice, remove data center restrictions, and for large models raise the [Initialization timeout](/serverless/endpoints/endpoint-configurations#initialization-timeout).
 
 **An endpoint that worked last week returns no workers.** Runpod set max workers to 0 after 7 days without requests. Raise max workers again.
 

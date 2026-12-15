@@ -72,9 +72,9 @@ Fast tests that don't require GPU deployments. Run these for quick validation.
 | api-key-create | Create an API key with specific permissions | New API key ID returned |
 | mcp-hosted-connect | Connect the hosted Runpod MCP server to a coding agent | MCP tool call (e.g., list-pods) succeeds after connecting |
 | pods-add-ssh-key | Add an SSH key to your Runpod account | Key appears in account |
-| public-flux | Generate an image using FLUX public endpoint | Image data returned |
-| public-qwen | Use the Qwen3 32B public endpoint | Chat completion returned |
-| public-video | Generate video using WAN public endpoint | Video generation starts |
+| public-flux | Generate an image using FLUX Model API | Image data returned |
+| public-qwen | Use the Qwen3 32B Model API | Chat completion returned |
+| public-video | Generate video using WAN Model API | Video generation starts |
 | serverless-metrics | View endpoint metrics (execution time, delay) | Metrics data returned |
 
 **Run smoke tests:**
@@ -107,7 +107,7 @@ Run all smoke tests using local docs
 
 ## Serverless Endpoints
 
-> **Important:** Do NOT use public endpoints for these tests. The goal is to test the full deployment workflow: deploy an endpoint, send requests, and verify the integration works. Public endpoints are a separate product and skip the deployment steps we need to validate.
+> **Important:** Do NOT use Model APIs for these tests. The goal is to test the full deployment workflow: deploy an endpoint, send requests, and verify the integration works. Model APIs are a separate product and skip the deployment steps we need to validate.
 
 | ID | Goal | Expected Outcome |
 |----|------|------------------|
@@ -136,7 +136,7 @@ Run all smoke tests using local docs
 
 ## vLLM
 
-> **Important:** Do NOT use public endpoints for these tests. Deploy your own vLLM endpoint to test the full workflow. Public endpoints skip the deployment and configuration steps we need to validate.
+> **Important:** Do NOT use Model APIs for these tests. Deploy your own vLLM endpoint to test the full workflow. Model APIs skip the deployment and configuration steps we need to validate.
 
 | ID | Goal | Expected Outcome |
 |----|------|------------------|
@@ -266,13 +266,13 @@ Run all smoke tests using local docs
 
 ---
 
-## Public Endpoints
+## Model APIs
 
 | ID | Goal | Expected Outcome |
 |----|------|------------------|
-| public-flux | Generate an image using FLUX public endpoint | Image data returned |
-| public-qwen | Use the Qwen3 32B public endpoint | Chat completion returned |
-| public-video | Generate video using WAN public endpoint | Video generation starts |
+| public-flux | Generate an image using FLUX Model API | Image data returned |
+| public-qwen | Use the Qwen3 32B Model API | Chat completion returned |
+| public-video | Generate video using WAN Model API | Video generation starts |
 
 ---
 

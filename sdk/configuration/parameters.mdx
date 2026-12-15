@@ -106,7 +106,7 @@ The default is `(0, 3)`, so resources scale to zero when idle.
 
 ### idle_timeout
 
-How many seconds a worker stays running after it finishes a request before it scales down. The default is 60.
+How many seconds a worker stays running after it finishes a request before it scales down. Set it to a whole number from 1 to 3600. The default is 60.
 
 ### scaler_type and scaler_value
 
@@ -179,7 +179,7 @@ See [Storage](/sdk/configuration/storage).
 
 ### env
 
-Environment variables for the worker. Values can be plain strings or `runpod.Secret` references, which the platform decrypts when the worker starts:
+Environment variables for the worker. Values can be plain strings or `runpod.Secret` references. Runpod saves plain strings as written in the endpoint or task configuration, but keeps secret values encrypted until the worker starts. Use `runpod.Secret` for tokens, keys, and passwords:
 
 ```python
 @app.queue(
@@ -192,7 +192,27 @@ Environment variables for the worker. Values can be plain strings or `runpod.Sec
 def infer(): ...
 ```
 
+`rp flash deploy` prints a warning when a variable whose name ends in `_TOKEN`, `_KEY`, `_SECRET`, or `_PASSWORD` has a plain string value. The warning names the variable and suggests `rp secret add`, and the deployment continues.
+
 Create secrets with `rp secret add`. Secret values never pass through the SDK.
+
+Runpod sets runtime identity and credential variables on deployed workers, so `rp flash deploy` fails if `env` uses a reserved name. Queue and API resources can't use these names:
+
+- Credentials: `RUNPOD_API_KEY` and `RUNPOD_AI_API_KEY`.
+- Worker identity: `RUNPOD_ENDPOINT_ID`, `RUNPOD_POD_ID`, `RUNPOD_BUILD_ID`, and `RUNPOD_RUNTIME_KIND`.
+- App identity: `FLASH_APP_NAME`, `FLASH_ENVIRONMENT`, `FLASH_RESOURCE_NAME`, and `FLASH_BUILD_ARTIFACT_PATH`.
+- Task and dev session internals: `RUNPOD_TASK_TOKEN`, `RUNPOD_TASK_PORT`, `RUNPOD_DEV_APP`, `RUNPOD_DEV_RESOURCE`, and `RUNPOD_DEV_SESSION`.
+
+Tasks can't use any name that starts with `RUNPOD_` or `FLASH_`, in any letter case. They also can't use `PYTHONPATH`, `PYTHONHOME`, or `LD_PRELOAD`.
+
+If your code needs its own Runpod API key, store it as a secret under a name that isn't reserved:
+
+```python
+@app.queue(cpu="cpu3c-1-2", env={"MY_RUNPOD_API_KEY": runpod.Secret("runpod-api-key")})
+def manage(): ...
+```
+
+To call other resources in the same app, you don't need a key. See [Calls from deployed workers](/sdk/apps/deploy#calls-from-deployed-workers).
 
 <Warning>
   Values in a local `.env` file aren't sent to workers, and `.env` files are always left out of deployments. Pass every variable your workers need through `env`.
