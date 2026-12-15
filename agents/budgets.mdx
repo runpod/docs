@@ -1,0 +1,97 @@
+---
+title: Agent budgets
+description: Give an agent a spend cap and control what it can create on your account.
+---
+
+Agent budgets let you connect an agent to your Runpod account with a spending limit. The agent can create and manage resources up to that limit, but it cannot raise or remove its own cap, and it cannot touch resources outside its budget.
+
+Agent budgets work through OAuth connections, not API keys. The agent gets a short-lived access token that refreshes automatically — there is no key to rotate or accidentally leak.
+
+<Note>
+  Agent budgets are available on personal prepaid accounts only. They are not supported on postpaid accounts, within organizations, or in team accounts you don't own.
+</Note>
+
+## Create a budget
+
+1. In the console, go to **Agents** and select **Budgets**.
+2. Select **Create budget**.
+3. Give the budget a name, then set:
+   - **Spend limit** — the maximum the agent can spend in one period.
+   - **Period** — how often the limit resets: daily, weekly, monthly, or lifetime (never resets).
+   - **Hourly rate limit** (optional) — caps how fast the agent can spend within any single hour.
+   - **Storage at limit** — what happens to network volumes 15 days after the budget hits its limit: **Delete** removes them, **Transfer to account** hands them back to your account.
+4. Select **Create**.
+
+## Connect an agent
+
+You can connect an agent to a budget through `runpodctl` or through any OAuth-compatible client.
+
+**With runpodctl:**
+
+```bash
+runpodctl login
+```
+
+The command opens the Runpod authorization page in your browser. On the consent screen, choose the budget you want to attach, then approve the connection. The agent receives its access token automatically.
+
+**With a Claude connector (web or desktop):**
+
+When adding a Runpod custom connector in Claude, you are taken to the same authorization page. Choose the budget on the consent screen before you approve.
+
+**Attach or change a budget later:**
+
+Go to **Settings → Connected apps**, find the connection, and use the budget picker to attach, change, or remove the budget.
+
+## What the agent can read
+
+A budgeted agent can check its available balance and account limits from the REST v2 API before it deploys anything:
+
+```
+GET /v2/billing/balance
+GET /v2/account/limits
+```
+
+The balance endpoint returns the budget's spend limit minus its spend so far in the current period (never below zero, and never more than your account's own balance). The limits endpoint returns the resource limits the agent is operating under.
+
+## What happens when a budget hits its limit
+
+When a budget reaches its spend limit:
+
+- Running Pods are stopped. Pods without a network volume are terminated.
+- New Pod creates and resumes are refused.
+- Serverless endpoints stop starting new workers.
+- The agent's requests return `AGENT_BUDGET_LIMIT_REACHED`.
+
+Fifteen days after the limit is reached, storage is handled according to the budget's **Storage at limit** setting. Daily, weekly, and monthly budgets reset at midnight UTC.
+
+## Known limitations
+
+- Object storage spend is not counted against the budget.
+- A budgeted agent cannot send requests to serverless endpoints it creates (OAuth support in the inference API is not yet available).
+- Pod logs and sandbox `exec` return 403 for OAuth callers until the HAPI service adds OAuth support.
+- A budgeted agent cannot queue a deploy-when-available Pod.
+- The agent cannot spend through resources it did not create (resource spend follows the resource's budget, not the caller's).
+
+---
+
+## Troubleshooting
+
+**My agent's requests fail with `AGENT_BUDGET_LIMIT_REACHED`.**
+
+The budget has hit its spend limit. Either raise the limit on the **Agents → Budgets** page or wait for the period to reset. If the period is LIFETIME, only raising the limit will help.
+
+**My agent stopped working after I joined an organization.**
+
+Agent budgets are not available inside organizations. The connection will refuse requests as long as it is operating in an org context.
+
+**My agent was logged out.**
+
+OAuth connections expire after 30 consecutive idle days. The agent needs to re-authorize.
+
+**My agent's spend didn't count against its budget.**
+
+The agent used a resource it didn't create. Spend is attributed to the resource's budget, not the caller's. If you want to prevent this, use the **own-resources** OAuth scope when authorizing the connection — the agent will only be able to act on resources it created.
+
+**How do I cut an agent off immediately?**
+
+Go to **Settings → Connected apps**, find the connection, and select **Revoke**. The agent's tokens are invalidated immediately.
