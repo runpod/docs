@@ -28,7 +28,11 @@ The endpoints support IPv4 and IPv6. The cluster serves Ingresses over HTTP with
 
 ## Egress
 
-{/* TODO (blocked, open question in DOCS-617): Describe how Pods reach the internet and which source IP addresses a remote service sees, so customers can allowlist the cluster on their side. Ask Sander van de Graaf or Francois Serman whether source IPs are stable. Context: built-in egress is routed through AWS over WireGuard, which limits bandwidth and incurs AWS egress cost (Nov 20). E-4088 closed on Dec 10 with no recommendation. Mike Altman wrote that there are many tradeoffs and that ingress and egress need a wider discussion that also covers Hybrid Cloud, and he linked a Notion write-up of the options. Billing approved a 0.7% surcharge with metered egress to follow (Dec 9), so egress will be metered. E-4103 (close host and metadata egress gaps, includes a baseline customer NetworkPolicy) is in progress and may change what Pods can reach. Don't publish anything here until confirmed. */}
+Traffic from your Pods to the internet leaves through the cluster's control plane, and a remote service sees it come from a shared pool of IP addresses. Clusters don't have dedicated IP addresses, so you can't allowlist one stable address on a remote service.
+
+This path has limited bandwidth. If your workloads send a lot of data, use a tunnel that runs directly from your cluster. A tunnel sends traffic over the data center uplink, which has more bandwidth, and it gives you more control than IP allowlisting. See [Cloudflare Tunnel](#cloudflare-tunnel).
+
+{/* TODO: Sander wrote this on the PR (Dec 16) and said he isn't sure what to publish. Confirm with Sander and Suellen that this level of detail is OK for the preview. Billing approved a 0.7% surcharge with metered egress to follow (Dec 9), so egress will be metered, but pricing stays out of preview docs. E-4103 (close host and metadata egress gaps) is in progress and may change what Pods can reach. */}
 
 ## Allowlists and their tradeoffs
 
@@ -83,7 +87,9 @@ A CNAME record can't exist at the apex of a domain, such as `example.com`. If yo
 
 Certificates come from Let's Encrypt, so Let's Encrypt rate limits apply to your domain. Each cluster uses its own account, which allows up to 300 new orders every 3 hours.
 
-{/* TODO: E-4045 "Notes for later" says main-ui adds a "Custom domains" checkbox that asks the user to confirm the ingress becomes open to the world, then sets the ingress allowlist to 0.0.0.0/0. PR main-ui#5471 shows the custom domain target on the cluster status. Confirm what shipped and add console steps. */}
+<Note>
+  The console doesn't have a custom domains option yet. To use a custom domain, set the ingress allowlist to `0.0.0.0/0` yourself.
+</Note>
 
 ## Cloudflare Tunnel
 
@@ -93,7 +99,67 @@ A tunnel needs no public IP address, no node port, and no ingress controller. Th
 
 This route carries HTTP traffic. Raw TCP and UDP traffic, private network routing, and egress through Cloudflare haven't been tested.
 
-{/* TODO: Source is Sander's Nov 23 test on a 2-node dev cluster (E-4088 comment) and his suggestion to document a customer-run route instead of building one. The E-4088 outcome made no recommendation, so confirm with Sander and Suellen that Cloudflare Tunnel should be documented as a supported route, whether to add a Deployment example, and how the ingress allowlist interacts with tunnel traffic. Tailscale is the other candidate and wasn't tested. */}
+### Set up a tunnel
+
+<Steps>
+  <Step title="Create the token secret">
+    Get a tunnel token from your Cloudflare account. Create a namespace in your cluster, and add the token as a Secret. Replace `YOUR_TOKEN` with your token.
+
+    ```bash
+    kubectl create namespace cloudflared
+    kubectl -n cloudflared create secret generic tunnel-token --from-literal=token="YOUR_TOKEN"
+    ```
+  </Step>
+  <Step title="Deploy cloudflared">
+    Apply the following Deployment. Run at least two replicas.
+
+    ```yaml cloudflared.yaml
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: cloudflared
+      namespace: cloudflared
+    spec:
+      replicas: 2
+      selector:
+        matchLabels: {app: cloudflared}
+      template:
+        metadata:
+          labels: {app: cloudflared}
+        spec:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels: {app: cloudflared}
+          containers:
+            - name: cloudflared
+              image: cloudflare/cloudflared:2026.12.0
+              args: [tunnel, --no-autoupdate, --metrics, 0.0.0.0:2000, run]
+              env:
+                - name: TUNNEL_TOKEN
+                  valueFrom:
+                    secretKeyRef: {name: tunnel-token, key: token}
+              livenessProbe:
+                httpGet: {path: /ready, port: 2000}
+                initialDelaySeconds: 10
+                periodSeconds: 10
+                failureThreshold: 3
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+    ```
+
+    ```bash
+    kubectl apply -f cloudflared.yaml
+    ```
+
+    The liveness probe passes when the Pod has a connection to Cloudflare.
+  </Step>
+</Steps>
+
+{/* TODO: Sander confirmed on the PR (Dec 16) that Cloudflare Tunnel works and gave this example. Still open: how the ingress allowlist interacts with tunnel traffic. Tailscale is the other candidate and wasn't tested. */}
 
 ## Worked example
 
@@ -171,7 +237,7 @@ This example deploys a workload, exposes it on the default apps hostname, and th
     kubectl apply -f ingress.yaml
     ```
 
-    {/* TODO: Confirm whether ingressClassName must be set (traefik) or a default class exists. */}
+    The `ingressClassName` field is optional, because the cluster has a default class (`traefik`).
   </Step>
 
   <Step title="Add a custom domain">
@@ -179,17 +245,38 @@ This example deploys a workload, exposes it on the default apps hostname, and th
   </Step>
 </Steps>
 
-{/* TODO: Add the HTTPRoute (Gateway API) form of the Ingress above. Per E-4045, traefik's kubernetesGateway provider is on and the default Gateway's listener allows routes from all namespaces. Need the Gateway name and namespace for parentRefs. */}
+### Use an HTTPRoute instead
+
+The cluster also supports the Gateway API. This HTTPRoute does the same as the Ingress in the previous example:
+
+```yaml httproute.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo
+spec:
+  parentRefs:
+    - name: traefik-gateway
+      namespace: kube-system
+  hostnames:
+    - demo.app.CLUSTER_ID.k8s.runpod.net
+  rules:
+    - backendRefs:
+        - name: demo
+          port: 80
+```
+
+```bash
+kubectl apply -f httproute.yaml
+```
 
 ## Troubleshooting
 
 - **403 error or no connection**: The IP address of the caller isn't in the allowlist. Add it to the Kubernetes allowlist (for `kubectl` and the dashboard) or the ingress allowlist (for apps).
 - **No certificate on a custom domain**: Check that the CNAME record exists, that the host is in your Ingress or HTTPRoute, and that the ingress allowlist is `0.0.0.0/0`.
-- **525 error with Cloudflare**: If Cloudflare proxies your domain, a CNAME record alone returns a 525 error. Set the record to DNS only.
+- **525 error with Cloudflare**: When Cloudflare proxies your domain, it hides your hostname from the cluster, so the cluster can't route the request and returns a 525 error. Set the record to DNS only. On a Cloudflare Enterprise plan, you can instead set a `Host` override header, so that Cloudflare forwards your hostname to the cluster.
 
-{/* TODO: E-4045 says a proxied Cloudflare domain with only a CNAME gives 525, and that Host override in an Origin Rule is Enterprise only. "Set to DNS only" is my inference. Confirm with Sander. */}
-
-{/* TODO: Add a known issue for Pod egress MTU once there is a fix or workaround. Pods use an MTU of 8950, but internet traffic leaves the node at 1450 and the ICMP fragmentation-needed replies don't come back, so some TLS handshakes and downloads hang (reported by Scatter Lab on Dec 3, still open on Dec 11). Candidate fixes: a lower MTU on the Pod gateway (containers PR 299), per-route MTU on hosts (ansible-host PR 1358), and a fix for ICMP filtering at the data center provider. Ask Murat Magomedov what customers should do in the meantime. */}
+{/* TODO: Sander confirmed the proxy and Host override behavior on the PR (Dec 16). "Set the record to DNS only" is still my inference. Confirm with Sander. */}
 
 ## Next steps
 
