@@ -6,7 +6,7 @@ description: "Move GPU VMs, Azure Machine Learning endpoints, Container Apps GPU
 
 This guide is for teams that run GPU workloads on Microsoft Azure and want to run some or all of them on Runpod. Most teams move the GPU-heavy part (training, inference, batch) and keep data, identity, and the rest of the application on Azure, so the guide covers that hybrid setup first and a full exit second.
 
-[GPU virtual machines](https://learn.microsoft.com/azure/virtual-machines/sizes/overview) map to [Pods](/pods/overview). [Azure Machine Learning](https://learn.microsoft.com/azure/machine-learning/) online and batch endpoints and [Azure Container Apps serverless GPUs](https://learn.microsoft.com/azure/container-apps/gpu-serverless-overview) map to [Serverless](/serverless/overview) endpoints. Open-weight models you call through [Microsoft Foundry](https://learn.microsoft.com/azure/foundry/what-is-foundry) map to [Model APIs](/public-endpoints/overview) or a Serverless vLLM endpoint. By the end, you'll have one workload running on Runpod, verified with a real request, and a checklist for stopping the matching Azure charges.
+[GPU virtual machines](https://learn.microsoft.com/azure/virtual-machines/sizes/overview) map to [Pods](/pods/overview). [Azure Machine Learning](https://learn.microsoft.com/azure/machine-learning/) online and batch endpoints and [Azure Container Apps serverless GPUs](https://learn.microsoft.com/azure/container-apps/gpu-serverless-overview) map to [Serverless](/serverless/overview) endpoints. Open-weight models you call through [Microsoft Foundry](https://learn.microsoft.com/azure/foundry/what-is-foundry) map to [Model APIs](/model-apis/overview) or a Serverless vLLM endpoint. By the end, you'll have one workload running on Runpod, verified with a real request, and a checklist for stopping the matching Azure charges.
 
 <Tip>
 You can hand most of this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -23,7 +23,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 | Azure Machine Learning batch endpoint | Queue-based endpoint with `/run` and webhooks | Jobs queue and run asynchronously. You pass data references in the request. |
 | Azure Machine Learning jobs, compute clusters, pipelines | Pods, or the Runpod SDK `@app.task` | `@app.task` runs one ephemeral Pod per call. Bring your own orchestrator for multi-step pipelines. |
 | Azure Machine Learning compute instance | Pod with JupyterLab | Official Runpod PyTorch images start JupyterLab on port 8888 when `JUPYTER_PASSWORD` is set. The console sets it for you. |
-| Azure OpenAI in Microsoft Foundry Models, Foundry serverless API deployments | [Model APIs](/public-endpoints/overview), or a [Serverless vLLM endpoint](/serverless/vllm/get-started) | Applies to open-weight models. See [What has no direct equivalent](#what-has-no-direct-equivalent). |
+| Azure OpenAI in Microsoft Foundry Models, Foundry serverless API deployments | [Model APIs](/model-apis/overview), or a [Serverless vLLM endpoint](/serverless/vllm/get-started) | Applies to open-weight models. See [What has no direct equivalent](#what-has-no-direct-equivalent). |
 | Azure Container Apps with serverless GPUs | [Load balancing endpoint](/serverless/load-balancing/overview) | Both run your HTTP server and scale to zero. The health check and port contract differ. |
 | Azure Container Instances GPU | Pods or Serverless | Microsoft's documentation lists GPU container groups as retired as of July 14, 2025. |
 | AKS GPU node pools | Serverless or Pods, or [SkyPilot](/integrations/skypilot) and [dstack](/integrations/dstack) | Runpod runs your containers directly, so there's no cluster to manage. SkyPilot and dstack keep a scheduler in front. |
@@ -73,7 +73,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 
 **On Runpod:**
 
-- **OpenAI's proprietary GPT chat models.** Runpod doesn't host the GPT deployments you create in Azure OpenAI. The migration applies when you move to an open-weight model, either one listed in the [Model API model reference](/public-endpoints/reference) or one you serve yourself with vLLM. If you need to keep a proprietary model, keep that call on Azure.
+- **OpenAI's proprietary GPT chat models.** Runpod doesn't host the GPT deployments you create in Azure OpenAI. The migration applies when you move to an open-weight model, either one listed in the [Model API model reference](/model-apis/reference) or one you serve yourself with vLLM. If you need to keep a proprietary model, keep that call on Azure.
 - **VNet, NSGs, and Private Link.** Runpod has no customer-defined private network or private connectivity to Azure. Pods in your account can reach each other over [global networking](/pods/networking) at `POD_ID.runpod.internal`, if you enable it when you deploy them. It's available on NVIDIA GPU Pods in supported data centers. Traffic between Runpod and Azure goes over the public internet with TLS, so Azure resources behind private endpoints need a public endpoint with firewall rules, or a proxy you run.
 - **Managed identities and Entra ID RBAC for workloads.** A Runpod worker can't assume an Azure identity. Store a least-privilege service principal secret or a SAS token as a Runpod secret and pass it as an environment variable.
 - **Key Vault.** Runpod secrets store values and inject them at boot. They don't provide key operations, certificates, or versioning. Keep Key Vault for those and copy only the values workloads need.
@@ -197,7 +197,7 @@ Pick a target for each workload based on how it's invoked, not on which Azure se
 | Batch endpoint | Queue-based endpoint with `/run` and a webhook | Asynchronous, queued, retried. |
 | Container Apps GPU app | Load balancing endpoint | Closest match: your HTTP server, scale to zero. |
 | LLM served on a VM, AKS, or a managed compute deployment | [Serverless vLLM endpoint](/serverless/vllm/get-started) | OpenAI-compatible route with no server to manage. |
-| Open-weight model called through a Foundry serverless API | [Model API](/public-endpoints/reference), if the model is listed | No deployment. |
+| Open-weight model called through a Foundry serverless API | [Model API](/model-apis/reference), if the model is listed | No deployment. |
 | CycleCloud Slurm cluster or multi-node training on ND VMs | [Instant Cluster](/instant-clusters/slurm-clusters) | Multi-node with Slurm, PyTorch, or Ray. |
 | AKS GPU node pool | Serverless or Pods per workload, or [SkyPilot](/integrations/skypilot) or [dstack](/integrations/dstack) | Depends on whether you want to keep an orchestrator. |
 
@@ -655,7 +655,7 @@ Load balancing endpoints don't queue. If no worker is ready within 2 minutes the
 
 ### Model API or vLLM endpoint (from Azure OpenAI or Foundry models)
 
-If the open-weight model you need is in the [Model API model reference](/public-endpoints/reference), there's nothing to deploy: go to [Step 7](#openai-compatible-clients). To serve a different open-weight model, deploy the vLLM worker from the Hub with `runpodctl`:
+If the open-weight model you need is in the [Model API model reference](/model-apis/reference), there's nothing to deploy: go to [Step 7](#openai-compatible-clients). To serve a different open-weight model, deploy the vLLM worker from the Hub with `runpodctl`:
 
 ```bash
 runpodctl hub search vllm
@@ -900,7 +900,7 @@ az containerapp delete -g RESOURCE_GROUP -n APP_NAME --yes
 
 Then check for what's commonly left behind:
 
-- **Managed disks and snapshots.** Depending on each VM's delete options, deleting the VM can leave its OS disk, data disks, NIC, and public IP. List unattached disks with ``az disk list --query '[?managedBy==`null`].[id]' -o tsv``, and review `az snapshot list`.
+- **Managed disks and snapshots.** Depending on each VM's delete options, deleting the VM can leave its OS disk, data disks, NIC, and public IP. List unattached disks with `az disk list --query '[?managedBy==`null`].[id]' -o tsv`, and review `az snapshot list`.
 - **Public IP addresses.** Review `az network public-ip list --output table` and delete addresses that are no longer attached.
 - **Compute instances and clusters.** A compute instance bills while it's running, and a stopped one keeps holding quota, so delete the ones you won't restart. Compute clusters with a minimum node count above zero keep nodes running.
 - **Online deployments.** Deleting the endpoint deletes its deployments. If you keep the endpoint, delete unused deployments with `az ml online-deployment delete`.
