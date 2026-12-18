@@ -196,7 +196,7 @@ export const RunpodHubTooltip = () => {
 
 export const PublicEndpointTooltip = () => {
   return (
-  <Tooltip headline="Model API" tip="A Runpod-managed endpoint providing instant access to state-of-the-art AI models through simple API calls." cta="Learn more about Model APIs" href="/public-endpoints/overview">Model API</Tooltip>
+  <Tooltip headline="Model API" tip="A Runpod-managed endpoint providing instant access to state-of-the-art AI models through simple API calls." cta="Learn more about Model APIs" href="/model-apis/overview">Model API</Tooltip>
   );
 };
 

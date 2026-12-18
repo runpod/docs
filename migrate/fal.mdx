@@ -4,7 +4,7 @@ sidebarTitle: "fal"
 description: "Move fal Model API calls, fal Serverless apps, and fal Compute instances to Runpod Model APIs, Serverless, Pods, and Instant Clusters."
 ---
 
-This guide is for teams that run production workloads on [fal](https://fal.ai/docs) and want to move some or all of them to Runpod. Calls to fal's hosted [Model APIs](https://fal.ai/docs/documentation/model-apis/overview) map to Runpod [Model APIs](/public-endpoints/overview), `fal.App` deployments on [fal Serverless](https://fal.ai/docs/documentation/serverless) map to Runpod [Serverless](/serverless/overview) endpoints, and [fal Compute](https://fal.ai/docs/documentation/compute) instances map to [Pods](/pods/overview) and [Instant Clusters](/instant-clusters). By the end, each workload runs on Runpod, your client code calls Runpod, and the fal resources that were billing are shut down.
+This guide is for teams that run production workloads on [fal](https://fal.ai/docs) and want to move some or all of them to Runpod. Calls to fal's hosted [Model APIs](https://fal.ai/docs/documentation/model-apis/overview) map to Runpod [Model APIs](/model-apis/overview), `fal.App` deployments on [fal Serverless](https://fal.ai/docs/documentation/serverless) map to Runpod [Serverless](/serverless/overview) endpoints, and [fal Compute](https://fal.ai/docs/documentation/compute) instances map to [Pods](/pods/overview) and [Instant Clusters](/instant-clusters). By the end, each workload runs on Runpod, your client code calls Runpod, and the fal resources that were billing are shut down.
 
 <Tip>
   A coding agent can do most of this migration for you. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -14,7 +14,7 @@ This guide is for teams that run production workloads on [fal](https://fal.ai/do
 
 | fal concept | Runpod equivalent | Notes |
 | --- | --- | --- |
-| Model APIs (hosted model gallery, model IDs such as `fal-ai/flux/dev`) | [Model APIs](/public-endpoints/overview) | Hosted models you call with an API key. The catalogs overlap but aren't identical. See the [model map](#model-map). |
+| Model APIs (hosted model gallery, model IDs such as `fal-ai/flux/dev`) | [Model APIs](/model-apis/overview) | Hosted models you call with an API key. The catalogs overlap but aren't identical. See the [model map](#model-map). |
 | Queue API (`https://queue.fal.run/MODEL_ID`) | `/run` and `/status/JOB_ID` on `https://api.runpod.ai/v2/ENDPOINT_ID` | Same submit, poll, and fetch pattern. On Runpod the result comes back in the status response. |
 | Sync endpoint (`https://fal.run/MODEL_ID`), `subscribe` | `/runsync` | Waits 90 seconds by default. Raise it with `?wait=` (up to 300000 ms). |
 | Streaming (`/stream`, SSE) | `/stream/JOB_ID` on queue-based endpoints, or your own SSE route on a load-balancing endpoint | Text Model APIs also expose an OpenAI-compatible route. |
@@ -32,7 +32,7 @@ This guide is for teams that run production workloads on [fal](https://fal.ai/do
 | fal Compute (`1xH100-SXM`, `8xH100-SXM`) | [Pods](/pods/overview), [Instant Clusters](/instant-clusters) | Pods are containers, not VMs. |
 | Billing: per output (Model APIs), per second of runner lifetime (Serverless), per hour (Compute) | Per output (Model APIs), per second while workers run (Serverless), per second (Pods) | See [Serverless pricing](/serverless/pricing) and [Pod pricing](/pods/pricing). |
 | `fal` CLI | [`runpodctl`](/runpodctl/overview) and the [`rp` CLI](/sdk/cli) | `rp flash` commands develop and deploy SDK apps. |
-| `fal-client`, `@fal-ai/client` | `runpod` Python package, plain HTTP, [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk) | The Runpod SDKs are built on REST API v2. |
+| `fal-client`, `@fal-ai/client` | `runpod` Python package, plain HTTP, [`@runpod/ai-sdk-provider`](/model-apis/ai-sdk) | The Runpod SDKs are built on REST API v2. |
 | Platform APIs (`https://api.fal.ai/v1`) | [REST API v2](/api-reference-v2/overview) (`https://api.runpod.io/v2`) | Manage endpoints, templates, volumes, secrets, and billing. |
 | `Authorization: Key FAL_KEY` | `Authorization: Bearer RUNPOD_API_KEY` | One API key for inference and management. |
 | Teams and organizations | [Organizations](/organizations/orgs-overview) | Roles, groups, and billing per organization. |
@@ -71,7 +71,7 @@ This guide is for teams that run production workloads on [fal](https://fal.ai/do
 
 | On fal | On Runpod | Workaround |
 | --- | --- | --- |
-| Workflow endpoints that chain models in one call | Not a hosted feature | Chain calls in your own code. See the [text-to-video pipeline tutorial](/tutorials/public-endpoints/text-to-video-pipeline). |
+| Workflow endpoints that chain models in one call | Not a hosted feature | Chain calls in your own code. See the [text-to-video pipeline tutorial](/tutorials/model-apis/text-to-video-pipeline). |
 | `fal_client.upload_file` and `fal.storage.upload` for input files | Model API model pages take input media as URLs | Host inputs in your own bucket and pass a URL the endpoint can fetch. |
 | Automatic CDN upload of `Image` and `File` outputs from your own app | Your handler uploads to your bucket with `rp_upload`, or returns base64 | See [Step 4](#step-4-move-your-images-and-code). |
 | Signed webhooks (`X-Fal-Webhook-Signature`) | The Runpod webhook docs describe retries, not a signature | Put an unguessable token in the webhook URL and confirm the job with `/status/JOB_ID`. |
@@ -167,7 +167,7 @@ On macOS you can also install `runpodctl` with `brew install runpod/runpodctl/ru
 
 | What you run on fal | Where it lands on Runpod |
 | --- | --- |
-| Calls to a hosted model that Runpod also hosts | [Model API](/public-endpoints/overview) |
+| Calls to a hosted model that Runpod also hosts | [Model API](/model-apis/overview) |
 | Calls to a hosted model that isn't a Model API | Deploy the open model yourself on Serverless, or check the [Hub](/hub/overview) for a ready-made worker. Closed models stay with a provider that hosts them. |
 | `fal.App` called through the queue (`subscribe`, `submit`, webhooks) | Serverless queue-based endpoint: `@app.queue` in the Runpod SDK, or a custom image with a handler |
 | `fal.App` with several HTTP routes, SSE streaming, or an existing HTTP server (`exposed_port`) | Serverless load-balancing endpoint: `@app.api` in the Runpod SDK, or a custom image that serves HTTP |
@@ -180,36 +180,36 @@ On macOS you can also install `runpodctl` with `brew install runpod/runpodctl/ru
 
 ### Model map
 
-These fal model IDs have a counterpart in the Runpod [model reference](/public-endpoints/reference). The Runpod endpoint ID is the path segment in `https://api.runpod.ai/v2/ENDPOINT_ID/runsync`. Both catalogs change, so check the model reference and the [Hub playground](https://console.runpod.io/hub?tabSelected=public_endpoints) before you commit to a mapping.
+These fal model IDs have a counterpart in the Runpod [model reference](/model-apis/reference). The Runpod endpoint ID is the path segment in `https://api.runpod.ai/v2/ENDPOINT_ID/runsync`. Both catalogs change, so check the model reference and the [Hub playground](https://console.runpod.io/hub?tabSelected=public_endpoints) before you commit to a mapping.
 
 | fal model ID | Runpod Model API ID | Runpod model page |
 | --- | --- | --- |
-| `fal-ai/flux/dev` | `black-forest-labs-flux-1-dev` | [Flux Dev](/public-endpoints/models/flux-dev) |
-| `fal-ai/flux/schnell` | `black-forest-labs-flux-1-schnell` | [Flux Schnell](/public-endpoints/models/flux-schnell) |
-| `fal-ai/flux-kontext/dev` | `black-forest-labs-flux-1-kontext-dev` | [Flux Kontext Dev](/public-endpoints/models/flux-kontext-dev) |
-| `fal-ai/qwen-image` | `qwen-image-t2i` (with LoRAs: `qwen-image-t2i-lora`) | [Qwen Image](/public-endpoints/models/qwen-image), [Qwen Image LoRA](/public-endpoints/models/qwen-image-lora) |
-| `fal-ai/qwen-image-edit` | `qwen-image-edit` | [Qwen Image Edit](/public-endpoints/models/qwen-image-edit) |
-| `fal-ai/qwen-image-edit-2511` | `qwen-image-edit-2511` | [Qwen Image Edit 2511](/public-endpoints/models/qwen-image-edit-2511) |
-| `fal-ai/qwen-image-edit-2511/lora` | `qwen-image-edit-2511-lora` | [Qwen Image Edit 2511 LoRA](/public-endpoints/models/qwen-image-edit-2511-lora) |
-| `fal-ai/bytedance/seedream/v4/text-to-image` | `seedream-v4-t2i` | [Seedream 4.0 T2I](/public-endpoints/models/seedream-4-t2i) |
-| `fal-ai/bytedance/seedream/v4/edit` | `seedream-v4-edit` | [Seedream 4.0 Edit](/public-endpoints/models/seedream-4-edit) |
-| `fal-ai/z-image/turbo` | `z-image-turbo` | [Z-Image Turbo](/public-endpoints/models/z-image-turbo) |
-| `fal-ai/nano-banana-2/edit` | `google-nano-banana-2-edit` | [Nano Banana 2 Edit](/public-endpoints/models/nano-banana-2-edit) |
-| `fal-ai/nano-banana-pro/edit` | `nano-banana-pro-edit` | [Nano Banana Pro Edit](/public-endpoints/models/nano-banana-pro-edit) |
-| `wan/v2.6/text-to-image` | `wan-2-6-t2i` | [WAN 2.6 T2I](/public-endpoints/models/wan-2-6-t2i) |
-| `wan/v2.6/text-to-video` | `wan-2-6-t2v` | [WAN 2.6 T2V](/public-endpoints/models/wan-2-6-t2v) |
-| `wan/v2.6/image-to-video` | `wan-2-6-i2v` | [WAN 2.6 I2V](/public-endpoints/models/wan-2-6-i2v) |
-| `fal-ai/wan-25-preview/image-to-video` | `wan-2-5` | [WAN 2.5](/public-endpoints/models/wan-2-5) |
-| `fal-ai/wan/v2.2-a14b/image-to-video` | `wan-2-2-i2v-720` | [WAN 2.2 I2V](/public-endpoints/models/wan-2-2-i2v) |
-| `fal-ai/wan/v2.2-a14b/image-to-video/lora` | `wan-2-2-t2v-720-lora` | [WAN 2.2 I2V LoRA](/public-endpoints/models/wan-2-2-i2v-lora) |
-| `fal-ai/kling-video/v2.6/standard/motion-control` | `kling-v2-6-std-motion-control` | [Kling v2.6 Motion Control](/public-endpoints/models/kling-v2-6-motion-control) |
-| `bytedance/seedance-2.5/text-to-video` | `tdq07exynr7zux` | [Seedance 2.5 T2V](/public-endpoints/models/seedance-2-5-t2v) |
-| `bytedance/seedance-2.5/image-to-video` | `16jsvx5ncmm24x` | [Seedance 2.5 I2V](/public-endpoints/models/seedance-2-5-i2v) |
-| `fal-ai/vidu/q3/text-to-video` | `vidu-q3-t2v` | [Vidu Q3 T2V](/public-endpoints/models/vidu-q3-t2v) |
-| `fal-ai/vidu/q3/image-to-video` | `vidu-q3-i2v` | [Vidu Q3 I2V](/public-endpoints/models/vidu-q3-i2v) |
-| `fal-ai/infinitalk` | `infinitetalk` | [InfiniteTalk](/public-endpoints/models/infinitetalk) |
-| `fal-ai/minimax/speech-02-hd` | `minimax-speech-02-hd` | [Minimax Speech 02 HD](/public-endpoints/models/minimax-speech) |
-| `fal-ai/chatterbox/text-to-speech/turbo` | `chatterbox-turbo` | [Chatterbox Turbo](/public-endpoints/models/chatterbox-turbo) |
+| `fal-ai/flux/dev` | `black-forest-labs-flux-1-dev` | [Flux Dev](/model-apis/models/flux-dev) |
+| `fal-ai/flux/schnell` | `black-forest-labs-flux-1-schnell` | [Flux Schnell](/model-apis/models/flux-schnell) |
+| `fal-ai/flux-kontext/dev` | `black-forest-labs-flux-1-kontext-dev` | [Flux Kontext Dev](/model-apis/models/flux-kontext-dev) |
+| `fal-ai/qwen-image` | `qwen-image-t2i` (with LoRAs: `qwen-image-t2i-lora`) | [Qwen Image](/model-apis/models/qwen-image), [Qwen Image LoRA](/model-apis/models/qwen-image-lora) |
+| `fal-ai/qwen-image-edit` | `qwen-image-edit` | [Qwen Image Edit](/model-apis/models/qwen-image-edit) |
+| `fal-ai/qwen-image-edit-2511` | `qwen-image-edit-2511` | [Qwen Image Edit 2511](/model-apis/models/qwen-image-edit-2511) |
+| `fal-ai/qwen-image-edit-2511/lora` | `qwen-image-edit-2511-lora` | [Qwen Image Edit 2511 LoRA](/model-apis/models/qwen-image-edit-2511-lora) |
+| `fal-ai/bytedance/seedream/v4/text-to-image` | `seedream-v4-t2i` | [Seedream 4.0 T2I](/model-apis/models/seedream-4-t2i) |
+| `fal-ai/bytedance/seedream/v4/edit` | `seedream-v4-edit` | [Seedream 4.0 Edit](/model-apis/models/seedream-4-edit) |
+| `fal-ai/z-image/turbo` | `z-image-turbo` | [Z-Image Turbo](/model-apis/models/z-image-turbo) |
+| `fal-ai/nano-banana-2/edit` | `google-nano-banana-2-edit` | [Nano Banana 2 Edit](/model-apis/models/nano-banana-2-edit) |
+| `fal-ai/nano-banana-pro/edit` | `nano-banana-pro-edit` | [Nano Banana Pro Edit](/model-apis/models/nano-banana-pro-edit) |
+| `wan/v2.6/text-to-image` | `wan-2-6-t2i` | [WAN 2.6 T2I](/model-apis/models/wan-2-6-t2i) |
+| `wan/v2.6/text-to-video` | `wan-2-6-t2v` | [WAN 2.6 T2V](/model-apis/models/wan-2-6-t2v) |
+| `wan/v2.6/image-to-video` | `wan-2-6-i2v` | [WAN 2.6 I2V](/model-apis/models/wan-2-6-i2v) |
+| `fal-ai/wan-25-preview/image-to-video` | `wan-2-5` | [WAN 2.5](/model-apis/models/wan-2-5) |
+| `fal-ai/wan/v2.2-a14b/image-to-video` | `wan-2-2-i2v-720` | [WAN 2.2 I2V](/model-apis/models/wan-2-2-i2v) |
+| `fal-ai/wan/v2.2-a14b/image-to-video/lora` | `wan-2-2-t2v-720-lora` | [WAN 2.2 I2V LoRA](/model-apis/models/wan-2-2-i2v-lora) |
+| `fal-ai/kling-video/v2.6/standard/motion-control` | `kling-v2-6-std-motion-control` | [Kling v2.6 Motion Control](/model-apis/models/kling-v2-6-motion-control) |
+| `bytedance/seedance-2.5/text-to-video` | `tdq07exynr7zux` | [Seedance 2.5 T2V](/model-apis/models/seedance-2-5-t2v) |
+| `bytedance/seedance-2.5/image-to-video` | `16jsvx5ncmm24x` | [Seedance 2.5 I2V](/model-apis/models/seedance-2-5-i2v) |
+| `fal-ai/vidu/q3/text-to-video` | `vidu-q3-t2v` | [Vidu Q3 T2V](/model-apis/models/vidu-q3-t2v) |
+| `fal-ai/vidu/q3/image-to-video` | `vidu-q3-i2v` | [Vidu Q3 I2V](/model-apis/models/vidu-q3-i2v) |
+| `fal-ai/infinitalk` | `infinitetalk` | [InfiniteTalk](/model-apis/models/infinitetalk) |
+| `fal-ai/minimax/speech-02-hd` | `minimax-speech-02-hd` | [Minimax Speech 02 HD](/model-apis/models/minimax-speech) |
+| `fal-ai/chatterbox/text-to-speech/turbo` | `chatterbox-turbo` | [Chatterbox Turbo](/model-apis/models/chatterbox-turbo) |
 
 <Warning>
   A matching name doesn't mean matching output. The two platforms can run different versions, tiers, default steps, and guidance values of the same model family, and fal lists both pro and standard tiers for some Kling endpoints. Run your own prompts through both before you switch traffic, and compare parameters on each Runpod model page.
@@ -1049,7 +1049,7 @@ Update your receiver for three differences:
 
 ### Vercel AI SDK
 
-If you call fal through `@ai-sdk/fal`, switch to [`@runpod/ai-sdk-provider`](/public-endpoints/ai-sdk). The provider reads `RUNPOD_API_KEY` in place of `FAL_API_KEY` or `FAL_KEY`.
+If you call fal through `@ai-sdk/fal`, switch to [`@runpod/ai-sdk-provider`](/model-apis/ai-sdk). The provider reads `RUNPOD_API_KEY` in place of `FAL_API_KEY` or `FAL_KEY`.
 
 <Tabs>
   <Tab title="fal">
@@ -1085,7 +1085,7 @@ If you call fal through `@ai-sdk/fal`, switch to [`@runpod/ai-sdk-provider`](/pu
   </Tab>
 </Tabs>
 
-Install it with `npm install @runpod/ai-sdk-provider ai`. Model-specific options move from the `fal` key to the `runpod` key in `providerOptions`, with Runpod's parameter names. The provider's model IDs for some image and video models differ from the REST endpoint IDs (for example `alibaba/wan-2.6-t2v`), so copy them from the [supported models tables](/public-endpoints/ai-sdk#supported-models). The Runpod page imports `experimental_generateImage`. Use whichever export your installed `ai` version provides. The provider also accepts your own Serverless endpoint ID as a model identifier.
+Install it with `npm install @runpod/ai-sdk-provider ai`. Model-specific options move from the `fal` key to the `runpod` key in `providerOptions`, with Runpod's parameter names. The provider's model IDs for some image and video models differ from the REST endpoint IDs (for example `alibaba/wan-2.6-t2v`), so copy them from the [supported models tables](/model-apis/ai-sdk#supported-models). The Runpod page imports `experimental_generateImage`. Use whichever export your installed `ai` version provides. The provider also accepts your own Serverless endpoint ID as a model identifier.
 
 ### Calls to your own app
 
@@ -1378,7 +1378,7 @@ Migrate this project from fal to Runpod using the runpod-cloud-migrate skill.
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Model API model reference" href="/public-endpoints/reference" icon="book" horizontal>
+  <Card title="Model API model reference" href="/model-apis/reference" icon="book" horizontal>
     Check current models, parameters, and pricing.
   </Card>
 
