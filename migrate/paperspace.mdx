@@ -4,7 +4,7 @@ sidebarTitle: "Paperspace and DigitalOcean"
 description: "Move Paperspace Machines, Notebooks, Deployments, and Workflows, and DigitalOcean GPU Droplets and Inference, to Runpod."
 ---
 
-This guide is for teams that run GPU workloads on [Paperspace](https://docs.digitalocean.com/products/paperspace/) or on DigitalOcean's own GPU products and want to run them on Runpod. Paperspace [Machines](https://docs.digitalocean.com/products/paperspace/machines/) and DigitalOcean [GPU Droplets](https://docs.digitalocean.com/products/gpu-droplets/) map to [Pods](/pods/overview), [Notebooks](https://docs.digitalocean.com/products/paperspace/notebooks/) map to Pods with JupyterLab, [Deployments](https://docs.digitalocean.com/products/paperspace/deployments/) map to [Serverless](/serverless/overview) endpoints, [Workflows](https://docs.digitalocean.com/products/paperspace/workflows/) map to the Runpod SDK or Serverless queue endpoints, and DigitalOcean [Inference](https://docs.digitalocean.com/products/inference/) maps to [Model APIs](/public-endpoints/overview) or a Serverless vLLM endpoint. By the end you'll have each workload running on Runpod, your data on Runpod storage, your clients and automation pointed at Runpod, and the old resources shut down.
+This guide is for teams that run GPU workloads on [Paperspace](https://docs.digitalocean.com/products/paperspace/) or on DigitalOcean's own GPU products and want to run them on Runpod. Paperspace [Machines](https://docs.digitalocean.com/products/paperspace/machines/) and DigitalOcean [GPU Droplets](https://docs.digitalocean.com/products/gpu-droplets/) map to [Pods](/pods/overview), [Notebooks](https://docs.digitalocean.com/products/paperspace/notebooks/) map to Pods with JupyterLab, [Deployments](https://docs.digitalocean.com/products/paperspace/deployments/) map to [Serverless](/serverless/overview) endpoints, [Workflows](https://docs.digitalocean.com/products/paperspace/workflows/) map to the Runpod SDK or Serverless queue endpoints, and DigitalOcean [Inference](https://docs.digitalocean.com/products/inference/) maps to [Model APIs](/model-apis/overview) or a Serverless vLLM endpoint. By the end you'll have each workload running on Runpod, your data on Runpod storage, your clients and automation pointed at Runpod, and the old resources shut down.
 
 <Tip>
 You can hand most of this migration to a coding agent. See [Migrate with a coding agent](#migrate-with-a-coding-agent).
@@ -24,7 +24,7 @@ You can hand most of this migration to a coding agent. See [Migrate with a codin
 | Paperspace Notebook | Pod from the official PyTorch template | JupyterLab on port 8888. Persistent files live in `/workspace`. |
 | Paperspace Deployment (container, replicas, endpoint URL) | [Load-balancing endpoint](/serverless/load-balancing/overview) or [queue-based endpoint](/serverless/overview) | Load balancing keeps your HTTP server as is. Queue-based needs a handler function. |
 | Paperspace Workflow (YAML jobs on Argo) | Runpod SDK [`@app.task`](/sdk/overview) or a queue-based endpoint | Runpod has no YAML pipeline engine. You express job order in Python or in your CI system. |
-| DigitalOcean serverless inference | [Model APIs](/public-endpoints/overview) or [Serverless vLLM](/serverless/vllm/overview) | Both expose an OpenAI-compatible route. The model catalog differs. |
+| DigitalOcean serverless inference | [Model APIs](/model-apis/overview) or [Serverless vLLM](/serverless/vllm/overview) | Both expose an OpenAI-compatible route. The model catalog differs. |
 | DigitalOcean dedicated inference, 1-Click Models | [Serverless vLLM](/serverless/vllm/overview) or a Pod | You pick the Hugging Face model and the GPU. |
 | DigitalOcean Bare Metal GPUs, multi-node contract GPU Droplets | [Instant Clusters](/instant-clusters) | Multi-node clusters for Slurm, PyTorch, and Ray. |
 | DOKS GPU node pools | Serverless, Pods, or Instant Clusters | Runpod exposes no Kubernetes API. See [What has no direct equivalent](#what-has-no-direct-equivalent). |
@@ -217,7 +217,7 @@ Pick a target for each item in your inventory by its shape, not by the product i
 | Deployment with long or bursty requests, or batch inference | [Queue-based endpoint](/serverless/overview) | Queues requests, retries, and supports async jobs and webhooks. |
 | Workflow job (train, evaluate, export) | [`@app.task`](/sdk/overview) | One Pod per call, terminated on return. |
 | Workflow that fans out many short jobs | Queue-based endpoint (`@app.queue`) | Autoscaling workers pull from a queue. |
-| Serverless inference with an open model that Runpod hosts | [Model API](/public-endpoints/overview) | Nothing to deploy. |
+| Serverless inference with an open model that Runpod hosts | [Model API](/model-apis/overview) | Nothing to deploy. |
 | Serverless or dedicated inference with another open model, 1-Click Model | [Serverless vLLM](/serverless/vllm/get-started) | OpenAI-compatible, your choice of Hugging Face model. |
 | DOKS GPU workload | Serverless endpoint, Pod, or `@app.task` by shape | See [What has no direct equivalent](#what-has-no-direct-equivalent). |
 | Bare Metal GPUs, multi-node training | [Instant Cluster](/instant-clusters) | Multi-node with Slurm, PyTorch, or Ray. |
@@ -922,7 +922,7 @@ print(resp.choices[0].message.content)
 
 </CodeGroup>
 
-On Runpod the endpoint ID or Model API slug is part of the base URL, so each model has its own base URL. vLLM endpoints support `/chat/completions`, `/completions`, and `/models`. If your code uses DigitalOcean's `/v1/responses`, `/v1/messages`, `/v1/embeddings`, image, audio, or video routes, check [OpenAI compatibility](/serverless/vllm/openai-compatibility) and the [Model APIs reference](/public-endpoints/reference) for what's available before you cut over. Calls made through PyDo (`client.chat.completions.create` on a `pydo.Client`) need to move to the OpenAI SDK or `runpod.Endpoint`.
+On Runpod the endpoint ID or Model API slug is part of the base URL, so each model has its own base URL. vLLM endpoints support `/chat/completions`, `/completions`, and `/models`. If your code uses DigitalOcean's `/v1/responses`, `/v1/messages`, `/v1/embeddings`, image, audio, or video routes, check [OpenAI compatibility](/serverless/vllm/openai-compatibility) and the [Model APIs reference](/model-apis/reference) for what's available before you cut over. Calls made through PyDo (`client.chat.completions.create` on a `pydo.Client`) need to move to the OpenAI SDK or `runpod.Endpoint`.
 
 Dedicated inference clients change the same way: replace the `do-infra.ai` endpoint URL and its access token with the vLLM base URL and your Runpod API key. A private dedicated inference endpoint that you reach over a VPC with a CA certificate becomes a public HTTPS URL authenticated by API key. 1-Click Models serve the Hugging Face TGI API, so clients that call TGI-specific routes need to switch to the OpenAI-compatible routes.
 
