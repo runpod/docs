@@ -487,6 +487,18 @@
       }
     },
     "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Makes the create safe to retry after a lost response. Repeating the\nrequest with the same key and the same body within 24 hours returns\nwhat the first request created instead of creating another: the same\n`201`, with the resource in its current state. The same key with a\ndifferent body is a `409`. If what the first request created has been\ndeleted since, the retry is a `409` too: use a new key. A create that\nfails before anything is created does not use the key, so a retry with\nit creates again. After 24 hours the key expires and the same request\ncreates anew. Keys are unique per caller, separately for pods and for\nendpoints, and are compared without regard to case: a key that differs\nfrom an earlier one only in case is a `409`. Leading and trailing\nwhitespace is not part of the key (HTTP strips it from header values).\n",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "example": "create-7f3c9a"
+      },
       "BillingStartTime": {
         "name": "startTime",
         "in": "query",
@@ -3749,8 +3761,12 @@
           {
             "if": {
               "not": {
-                "required": [
-                  "templateId"
+                "anyOf": [
+                  {
+                    "required": [
+                      "templateId"
+                    ]
+                  }
                 ]
               }
             },
@@ -6480,6 +6496,14 @@
           }
         }
       },
+      "GlobalVolumeConflictResponse": {
+        "description": "Problem body for a `409` from a global volume route.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        ]
+      },
       "ExternalVolume": {
         "type": "object",
         "required": [
@@ -8788,6 +8812,8 @@
           "name",
           "region",
           "networkVolumeTypes",
+          "networkVolumePrice",
+          "podDiskPrice",
           "compliance",
           "globalNetwork"
         ],
@@ -8821,6 +8847,12 @@
             },
             "description": "Network volume tiers this DC supports. Empty = none."
           },
+          "networkVolumePrice": {
+            "$ref": "#/components/schemas/NetworkVolumePrice"
+          },
+          "podDiskPrice": {
+            "$ref": "#/components/schemas/PodDiskPrice"
+          },
           "compliance": {
             "type": "array",
             "description": "Compliance certifications held by this data center",
@@ -8848,6 +8880,63 @@
             "items": {
               "$ref": "#/components/schemas/CatalogResourceAvailability"
             }
+          }
+        }
+      },
+      "NetworkVolumePrice": {
+        "type": "object",
+        "description": "Price of a new network volume in this data center, in USD per GB per\nmonth, for each type in `networkVolumeTypes`; a type the data center\ndoes not offer has no price. It is the rate the caller's account is\nbilled for a volume created now, account-specific rates included. An\naccount billed under a postpaid contract may be charged that\ncontract's rates instead.\n",
+        "properties": {
+          "standardPerGbMonth": {
+            "type": "number",
+            "format": "double",
+            "description": "`STANDARD` network volumes.",
+            "examples": [
+              0.09
+            ]
+          },
+          "highPerformancePerGbMonth": {
+            "type": "number",
+            "format": "double",
+            "description": "`HIGH_PERFORMANCE` network volumes.",
+            "examples": [
+              0.14
+            ]
+          }
+        }
+      },
+      "PodDiskPrice": {
+        "type": "object",
+        "description": "Pod disk prices in USD per GB per month, charged on top of the GPU or\nCPU price and the same in every data center. Container disk is the\npod's `disk`; volume disk is its `mounts.persistent`. A pod on a\nreserved private pool is not charged for disk.\n",
+        "required": [
+          "containerDiskPerGbMonth",
+          "volumeDiskRunningPerGbMonth",
+          "volumeDiskStoppedPerGbMonth"
+        ],
+        "properties": {
+          "containerDiskPerGbMonth": {
+            "type": "number",
+            "format": "double",
+            "description": "Container disk while the pod runs. A stopped pod's container disk is not charged.",
+            "examples": [
+              0.1
+            ]
+          },
+          "volumeDiskRunningPerGbMonth": {
+            "type": "number",
+            "format": "double",
+            "description": "Volume disk while the pod runs.",
+            "examples": [
+              0.1
+            ]
+          },
+          "volumeDiskStoppedPerGbMonth": {
+            "type": "number",
+            "format": "double",
+            "description": "Volume disk while the pod is stopped.",
+            "examples": [
+              0.2
+            ]
           }
         }
       },
@@ -13780,9 +13869,14 @@
             "description": "Create a Runpod Pod with GPU or CPU compute, container or template settings, storage, networking, and deployment constraints."
           }
         },
-        "description": "Creates a new pod. `name` is always required; supply exactly one of\n`gpu` or `cpu` to select compute (a GPU or a CPU pod). Container\nsettings come from the body, from a template referenced by\n`templateId` (body fields override the template's), or both; `image`\nis required unless `templateId` is set. See `CreatePodRequest` for\nthe full body.\n\nReturns `201` with the created pod. Provisioning is asynchronous: the\npod starts in `PROVISIONING`, transitions through `STARTING`, and\nreaches `RUNNING` once its container is healthy. Poll `getPod` (or\nwatch the pod's `status`) to observe readiness rather than assuming\nthe pod is running when this call returns.\n\n## Checking what you can deploy\n\nThis endpoint places one specific GPU type. It does not search for\ncapacity, and it does not fall back to a different GPU. To find out\nwhat is deployable before you call it, read the catalog:\n\n- [List GPU types](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types)\n  — GPU types with pricing, per-cloud ceilings, and, with\n  `include=AVAILABILITY&product=POD`, current pod stock.\n- [List data centers](https://docs.runpod.io/api-reference-v2/catalog/list-data-centers)\n  — locations, with `include=GPU_AVAILABILITY` for stock per data\n  center.\n\nBoth accept filters that combine, so you can narrow by location and by\ncompute in one request — for example\n`GET /v2/catalog/datacenters?regions=EUROPE&include=GPU_AVAILABILITY`\nreturns only European data centers, each carrying the GPU types\ncurrently available there.\n\n## Deploying under region and GPU constraints\n\nIf you need a particular GPU in a particular geography, the working\npattern is read-then-create: narrow the catalog to an acceptable\n(data center, GPU) set, then call this endpoint once per candidate in\nyour order of preference until one returns `201`. The runnable sample\nalongside this operation does exactly that.\n\nAvailability can change between the catalog read and the create call,\nso treat the catalog as a way to order your candidates, not as a\nreservation — a create can still fail for capacity on a GPU the\ncatalog just reported as available.\n\nWhich failures are worth retrying:\n\n| Status | Meaning | Do |\n| --- | --- | --- |\n| `422` | The body does not match the contract. `errors` lists each violation. | Fix the request. Never retry. |\n| `400` | The body matches the contract but was rejected — either it breaks a cross-field rule, or this GPU and data center combination could not be placed. | Try your next candidate. |\n| `402` | Insufficient balance. | Stop; no candidate will succeed. |\n| `403` | Your account cannot access the requested pool. | Skip this candidate, keep going. |\n| `429` | Rate limited. | Back off using `Retry-After`, then resume. |\n| `5xx` | Transient server failure. | Retry the same candidate with backoff. |\n\nRequests larger than 102400 bytes receive `413` after authentication\nand rate limiting, before deployment processing. Reduce the serialized\nJSON request body and retry.\n\nThis limit also applies to the deployment request built from your input\nand any referenced template. A small request can therefore receive `413`\nif inherited template settings make the combined request too large.\nReduce environment variables or command values in your request or template\nand retry.\n\n`400` covers both \"your request breaks a rule\" and \"no capacity\",\nbecause capacity exhaustion currently carries no machine-readable code\nof its own — only a human-readable `detail`. A rule violation is\ndeterministic, so it fails identically on every candidate: if *every*\ncandidate returns `400`, read the last `detail` as a problem with the\nrequest rather than as absent capacity.\n",
+        "description": "Creates a new pod. `name` is always required; supply exactly one of\n`gpu` or `cpu` to select compute (a GPU or a CPU pod). Container\nsettings come from the body, from a template referenced by\n`templateId` (body fields override the template's), or both; `image`\nis required unless `templateId` is set. See `CreatePodRequest` for\nthe full body.\n\nReturns `201` with the created pod. Provisioning is asynchronous: the\npod starts in `PROVISIONING`, transitions through `STARTING`, and\nreaches `RUNNING` once its container is healthy. Poll `getPod` (or\nwatch the pod's `status`) to observe readiness rather than assuming\nthe pod is running when this call returns.\n\nAn `Idempotency-Key` cannot be combined with `queue` (`400`): a create\nthat ends queued does not use the key, so a retry could queue twice.\n\n## Checking what you can deploy\n\nThis endpoint places one specific GPU type. It does not search for\ncapacity, and it does not fall back to a different GPU. To find out\nwhat is deployable before you call it, read the catalog:\n\n- [List GPU types](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types)\n  — GPU types with pricing, per-cloud ceilings, and, with\n  `include=AVAILABILITY&product=POD`, current pod stock.\n- [List data centers](https://docs.runpod.io/api-reference-v2/catalog/list-data-centers)\n  — locations, with `include=GPU_AVAILABILITY` for stock per data\n  center.\n\nBoth accept filters that combine, so you can narrow by location and by\ncompute in one request — for example\n`GET /v2/catalog/datacenters?regions=EUROPE&include=GPU_AVAILABILITY`\nreturns only European data centers, each carrying the GPU types\ncurrently available there.\n\n## Deploying under region and GPU constraints\n\nIf you need a particular GPU in a particular geography, the working\npattern is read-then-create: narrow the catalog to an acceptable\n(data center, GPU) set, then call this endpoint once per candidate in\nyour order of preference until one returns `201`. The runnable sample\nalongside this operation does exactly that.\n\nAvailability can change between the catalog read and the create call,\nso treat the catalog as a way to order your candidates, not as a\nreservation — a create can still fail for capacity on a GPU the\ncatalog just reported as available.\n\nWhich failures are worth retrying:\n\n| Status | Meaning | Do |\n| --- | --- | --- |\n| `422` | The body does not match the contract. `errors` lists each violation. | Fix the request. Never retry. |\n| `400` | The body matches the contract but was rejected — either it breaks a cross-field rule, or this GPU and data center combination could not be placed. | Try your next candidate. |\n| `402` | Insufficient balance. | Stop; no candidate will succeed. |\n| `403` | Your account cannot access the requested pool. | Skip this candidate, keep going. |\n| `429` | Rate limited. | Back off using `Retry-After`, then resume. |\n| `5xx` | Transient server failure. | Retry the same candidate with backoff. |\n\nRequests larger than 102400 bytes receive `413` after authentication\nand rate limiting, before deployment processing. Reduce the serialized\nJSON request body and retry.\n\nThis limit also applies to the deployment request built from your input\nand any referenced template. A small request can therefore receive `413`\nif inherited template settings make the combined request too large.\nReduce environment variables or command values in your request or template\nand retry.\n\n`400` covers both \"your request breaks a rule\" and \"no capacity\",\nbecause capacity exhaustion currently carries no machine-readable code\nof its own — only a human-readable `detail`. A rule violation is\ndeterministic, so it fails identically on every candidate: if *every*\ncandidate returns `400`, read the last `detail` as a problem with the\nrequest rather than as absent capacity.\n",
         "tags": [
           "Pods"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
         ],
         "x-codeSamples": [
           {
@@ -15945,6 +16039,11 @@
         "description": "Creates a serverless endpoint. Callers specify exactly one of `gpu` or\n`cpu`; neither or both returns 400. Container settings come from the\nbody, from a serverless template referenced by `templateId` (body\nfields override the template's), or both; `image` is required unless\n`templateId` is set. See `CreateEndpointRequest` for the full body.\nAn image in a private Amazon ECR registry with no `registry`\ncredential must be covered by one of your ECR delegations (see\n`registry`); otherwise the create returns 400 here rather than\nworkers failing their image pull. A caller whose organization role\ncannot use ECR delegations gets 403.\n\nThe CUDA constraints live on `gpu` — `gpu.allowedCudaVersions` and\n`gpu.minCudaVersion` — so a CPU create cannot express them and the\nschema rejects the attempt with a 422. A non-empty set and a floor are\nmutually exclusive (400 if both are sent); an explicit empty set states\nno constraint and may accompany a floor.\n\nReturns `201` with the created endpoint. The endpoint can accept jobs\nimmediately, but starts with no active workers unless `workers.min`\nis greater than 0. Workers are provisioned on demand and autoscaled\nbetween `workers.min` and `workers.max` according to the `scaling`\npolicy, so the first request to an idle endpoint may incur cold-start\nlatency while a worker pulls its image and boots.\n\n## Checking what you can deploy\n\n`gpu.pools` takes serverless GPU **pool** IDs, not the GPU type IDs\nused for pods. `gpu.excludedTypes` takes the type IDs — it subtracts\nspecific cards from the pools you picked. Read both from the catalog\nbefore you create:\n\n- [List GPU types](https://docs.runpod.io/api-reference-v2/catalog/list-gpu-types)\n  — the `pool` field carries the pool ID for each GPU type (`null`\n  means that type is not in a serverless pool). Add\n  `include=AVAILABILITY&product=SERVERLESS` for current serverless\n  stock.\n- [List data centers](https://docs.runpod.io/api-reference-v2/catalog/list-data-centers)\n  — locations to constrain with `dataCenterIds`, with\n  `include=GPU_AVAILABILITY` for stock per data center.\n\nUnlike pod creation, you do not need to retry across GPUs yourself:\nlist every pool you are willing to run on and workers are placed on\nwhichever one has capacity. Listing more pools — and leaving\n`dataCenterIds` unset — gives the scheduler more room and reduces the\nchance of workers failing to start when a single pool is exhausted.\n\nIf your workload needs a specific card, pick the pool that holds it and\nexclude the rest of that pool with `gpu.excludedTypes`. Keep at least\none type in the selection — a selection that leaves none is\nrejected.\n",
         "tags": [
           "Serverless"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
         ],
         "requestBody": {
           "required": true,
@@ -18889,6 +18988,24 @@
           "403": {
             "$ref": "#/components/responses/ForbiddenError"
           },
+          "409": {
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              }
+            },
+            "description": "The request conflicts with the current state of the account or of another volume.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalVolumeConflictResponse"
+                }
+              }
+            }
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLargeError"
           },
@@ -19118,7 +19235,7 @@
             "description": "Permanently delete a Runpod global volume and its stored data through the REST API after removing Pod and Serverless attachments."
           }
         },
-        "description": "Permanently deletes a global volume and its stored data. Fails with\n`409` while the volume is still mounted: terminate every pod that\nmounts it (stopped pods count) and detach it from every serverless\nendpoint first. Nothing is detached or terminated on your behalf.\n",
+        "description": "Permanently deletes a global volume and its stored data. Fails with\n`409` while the volume is still mounted: terminate every pod that\nmounts it (stopped pods count) and detach it from every serverless\nendpoint first. It also fails with `409` while volumes forked from it\nexist; delete them first. Nothing is detached, terminated or deleted on\nyour behalf.\n",
         "tags": [
           "Global Volumes"
         ],
@@ -19152,11 +19269,11 @@
                 "$ref": "#/components/headers/RateLimit-Policy"
               }
             },
-            "description": "The volume is still mounted by a pod or serverless endpoint.",
+            "description": "The volume is still mounted by a pod or serverless endpoint, or volumes are forked from it.",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/GlobalVolumeConflictResponse"
                 }
               }
             }
@@ -20985,10 +21102,10 @@
         "summary": "List data centers",
         "x-mint": {
           "metadata": {
-            "description": "List Runpod data centers with region, compliance, storage, networking, and optional GPU or CPU availability details."
+            "description": "List Runpod data centers with region, compliance, storage types and prices, networking, and optional GPU or CPU availability details."
           }
         },
-        "description": "Returns available data center locations with region, compliance, supported network volume tiers, and global networking support. Use include=GPU_AVAILABILITY or include=CPU_AVAILABILITY to add per-resource availability arrays to each data center. The regions, networkVolumeTypes, compliance, and globalNetwork query parameters filter the list before it is returned.\n",
+        "description": "Returns available data center locations with region, compliance, supported network volume tiers and their prices, pod disk prices, and global networking support. Use include=GPU_AVAILABILITY or include=CPU_AVAILABILITY to add per-resource availability arrays to each data center. The regions, networkVolumeTypes, compliance, and globalNetwork query parameters filter the list before it is returned.\n",
         "tags": [
           "Catalog"
         ],
@@ -21083,6 +21200,15 @@
               },
               "RateLimit-Policy": {
                 "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private"
+                  ]
+                }
               }
             },
             "description": "OK",
@@ -21105,6 +21231,15 @@
                             "STANDARD",
                             "HIGH_PERFORMANCE"
                           ],
+                          "networkVolumePrice": {
+                            "standardPerGbMonth": 0.09,
+                            "highPerformancePerGbMonth": 0.14
+                          },
+                          "podDiskPrice": {
+                            "containerDiskPerGbMonth": 0.1,
+                            "volumeDiskRunningPerGbMonth": 0.1,
+                            "volumeDiskStoppedPerGbMonth": 0.2
+                          },
                           "compliance": [
                             "SOC_2_TYPE_2",
                             "ISO_IEC_27001"
@@ -21213,6 +21348,15 @@
               },
               "RateLimit-Policy": {
                 "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private"
+                  ]
+                }
               }
             },
             "description": "OK",
@@ -21233,6 +21377,15 @@
                         "STANDARD",
                         "HIGH_PERFORMANCE"
                       ],
+                      "networkVolumePrice": {
+                        "standardPerGbMonth": 0.09,
+                        "highPerformancePerGbMonth": 0.14
+                      },
+                      "podDiskPrice": {
+                        "containerDiskPerGbMonth": 0.1,
+                        "volumeDiskRunningPerGbMonth": 0.1,
+                        "volumeDiskStoppedPerGbMonth": 0.2
+                      },
                       "compliance": [
                         "SOC_2_TYPE_2",
                         "ISO_IEC_27001"
