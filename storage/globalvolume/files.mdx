@@ -1,0 +1,153 @@
+---
+title: "Manage files on a global volume"
+sidebarTitle: "Manage files"
+description: "List, upload, download, and delete files on a Runpod global volume without a Pod, using signed URLs or short-lived S3 credentials."
+tag: "BETA"
+---
+
+<Note>
+Managing global volume files without a Pod is in beta and enabled per account. If a request fails with `Global volume files are not enabled for this account`, the feature isn't enabled for your account yet.
+</Note>
+
+You can list, upload, download, and delete the files on a [global volume](/storage/globalvolume/overview) with an API key and no Pod. The API never carries file contents. Instead, it gives you one of two kinds of short-lived access:
+
+- **Signed URLs:** One URL per file. You upload or download each file with a plain HTTP request to its URL.
+- **Session tokens:** Temporary S3 credentials for the whole volume, for S3-compatible tools such as the AWS CLI.
+
+These operations are part of the [GraphQL API](/sdks/graphql/configurations). The examples on this page show the GraphQL request. To send one with cURL, put it on one line in the `query` field of the request and escape each double quote as `\"`. For example, this request returns the ID of each of your global volumes:
+
+```bash
+curl --request POST \
+  --header 'content-type: application/json' \
+  --url 'https://api.runpod.io/graphql?api_key=YOUR_API_KEY' \
+  --data '{"query": "query { myself { globalStoreBuckets { id name } } }"}'
+```
+
+Every operation takes the volume's `id` as `bucketId`. A path is relative to the volume root, so `models/config.json` is `/workspace-global/models/config.json` in a Pod that mounts the volume at `/workspace-global`. Paths don't start with `/`, and a directory path ends in `/`.
+
+A **Read Only** [API key](/get-started/credentials) can list files, create download URLs, and get read-only session tokens. Uploading, deleting, and read and write session tokens need a key with write access.
+
+## List files
+
+```graphql
+query {
+  globalStoreBucketGetFiles(input: { bucketId: "VOLUME_ID", path: "models/" }) {
+    edges { path type size modifiedAt }
+    pagination { hasNextPage nextCursor }
+  }
+}
+```
+
+The response lists one directory level, with each subdirectory as a `DIRECTORY` entry. Leave out `path` to list the volume root, or add `recursive: true` to list every file under the path. `size` is in bytes. A page holds up to 1,000 entries and can hold fewer, even none. While `hasNextPage` is `true`, get the next page by adding `pagination: { cursor: "NEXT_CURSOR" }` next to `input`, where `NEXT_CURSOR` is the `nextCursor` value.
+
+## Upload files
+
+Request one upload URL per file, with the file's exact size in bytes (for example, from `wc -c < config.json`):
+
+```graphql
+mutation {
+  globalStoreBucketCreateUploadUrls(input: {
+    bucketId: "VOLUME_ID",
+    files: [{ path: "models/config.json", size: 1234 }]
+  }) { path url expiresAt }
+}
+```
+
+Then send each file to its `url` with a `PUT` request and no `Authorization` header:
+
+```bash
+curl --fail --upload-file config.json "UPLOAD_URL"
+```
+
+A URL accepts only the size you declared for its file and works for any number of requests until `expiresAt`. Uploading to an existing path replaces the file. One request returns URLs for up to 500 files, each up to 5 GiB. URLs last 900 seconds by default; set `ttlSeconds` from 60 to 3600 to change that.
+
+To upload a file over 5 GiB, use a [session token](#use-s3-tools-with-a-session-token) with an S3 tool that splits files into parts, such as the AWS CLI, or [attach the volume to a Pod](/storage/globalvolume/globalvolume-pods) and copy the file from there.
+
+## Download files
+
+```graphql
+mutation {
+  globalStoreBucketCreateDownloadUrls(input: {
+    bucketId: "VOLUME_ID",
+    paths: ["models/config.json"]
+  }) { path url expiresAt }
+}
+```
+
+Download each file with a `GET` request and no `Authorization` header:
+
+```bash
+curl --fail --output config.json "DOWNLOAD_URL"
+```
+
+Download URLs have the same limits on file count and lifetime as upload URLs. The API doesn't check that a path exists when it creates the URLs, so a URL for a missing file returns `404`.
+
+## Delete files
+
+```graphql
+mutation {
+  globalStoreBucketDeleteFiles(input: { bucketId: "VOLUME_ID", path: "models/old/", recursive: true }) {
+    deletedCount hasMore
+  }
+}
+```
+
+To delete one file, pass its path without `recursive`. To delete a directory and everything in it, set `recursive: true`. You can't delete the volume root. A request deletes up to 10,000 objects; while `hasMore` is `true`, send the same request again to delete the rest.
+
+## Use S3 tools with a session token
+
+```graphql
+mutation {
+  globalStoreBucketCreateSessionToken(input: { bucketId: "VOLUME_ID", access: WRITE }) {
+    accessKeyId secretAccessKey sessionToken expiresAt
+    endpointUrl bucketName region
+  }
+}
+```
+
+Set `access` to `READ` to list and download, or to `WRITE` to also upload and delete. A token lasts 3600 seconds by default; set `ttlSeconds` from 900 to 43200 to change that. Runpod returns the credentials once and doesn't store them. You can't revoke a single token, so it stays valid until `expiresAt`.
+
+Configure your S3 client with the three credentials, `endpointUrl`, `region`, and path-style addressing. Object keys are the same paths that the API uses, so `s3://BUCKET_NAME/models/config.json` is the file at `models/config.json`. For example, to sync a local folder with the AWS CLI:
+
+```bash
+export AWS_ACCESS_KEY_ID=ACCESS_KEY_ID
+export AWS_SECRET_ACCESS_KEY=SECRET_ACCESS_KEY
+export AWS_SESSION_TOKEN=SESSION_TOKEN
+aws configure set default.s3.addressing_style path
+aws s3 sync ./weights s3://BUCKET_NAME/models/weights/ \
+    --endpoint-url ENDPOINT_URL \
+    --region REGION
+```
+
+Anyone who has a signed URL or a session token can use it until it expires, so share them only with the people and tools that need them.
+
+## Review issued URLs and tokens
+
+```graphql
+query {
+  globalStoreBucketGetIssuedCredentials(input: { bucketId: "VOLUME_ID" }) {
+    edges { kind access count issuedAt expiresAt }
+    pagination { hasNextPage nextCursor }
+  }
+}
+```
+
+The response lists the session tokens and signed URL batches issued for the volume in the last 7 days, newest first, without the URLs or credentials. `kind` is `SESSION_TOKEN`, `UPLOAD_URLS`, or `DOWNLOAD_URLS`, and `count` is the number of URLs in a batch. A new entry appears after a short delay, and the API records signed URL batches on a best-effort basis, so a batch can be missing.
+
+## Limits
+
+- **Signed URLs:** Up to 500 files per request, valid for 60 to 3600 seconds (900 by default).
+- **Upload size:** Up to 5 GiB per file through an upload URL.
+- **Session tokens:** Valid for 900 to 43200 seconds (3600 by default).
+- **Listing:** Up to 1,000 entries per page of files, and up to 200 per page of issued URLs and tokens (100 by default).
+- **Deleting:** Up to 10,000 objects per request.
+- **Paths:** Up to 1,024 bytes in UTF-8, with no control characters and no empty, `.`, or `..` segments.
+
+## Costs
+
+Files you upload count toward your global volume storage. Requests to the volume's storage are billed as global volume requests, including those made with signed URLs or session tokens and by the list and delete operations: uploads and listings are Class A requests, and downloads are Class B requests. See [Storage costs](/storage/globalvolume/overview#storage-costs) and [Request costs](/storage/globalvolume/overview#request-costs).
+
+## Next steps
+
+- [Global volumes for Pods](/storage/globalvolume/globalvolume-pods)
+- [Global volumes for Serverless](/storage/globalvolume/globalvolume-serverless)
