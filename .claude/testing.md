@@ -33,7 +33,7 @@ Use the `/test` command:
 | `sdk` | SDKs and APIs |
 | `cli` | runpodctl |
 | `integrations` | Third-party integrations |
-| `public` | Public endpoints |
+| `public` | Model APIs |
 | `tutorials` | End-to-end tutorials |
 
 ## Single Test Execution
@@ -205,7 +205,7 @@ Run all smoke tests using local docs
 Smoke tests are listed in the "Smoke Tests" section of `tests/TESTS.md`. They include:
 - SDK/CLI installation tests
 - Read-only API tests (list templates, view metrics)
-- Public endpoint tests (FLUX, Qwen)
+- Model API tests (FLUX, Qwen)
 - Account configuration tests (SSH keys, API keys)
 
 ### Full Tests
@@ -295,8 +295,8 @@ python3 tests/scripts/stats.py --failures
 Tests are organized by product area in `tests/TESTS.md`:
 
 - **Flash SDK**: Deploying Python functions
-- **Serverless Endpoints**: Creating and managing endpoints (must deploy real endpoints, not use public endpoints)
-- **vLLM**: Deploying LLM inference (must deploy real endpoints, not use public endpoints)
+- **Serverless Endpoints**: Creating and managing endpoints (must deploy real endpoints, not use Model APIs)
+- **vLLM**: Deploying LLM inference (must deploy real endpoints, not use Model APIs)
 - **Pods**: Creating and managing GPU instances
 - **Storage**: Network volumes and file transfer
 - **Templates**: Creating and using templates

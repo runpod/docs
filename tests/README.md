@@ -34,7 +34,7 @@ All tests are defined in [TESTS.md](./TESTS.md) as a table with:
 - **Goal**: What the user wants (one sentence)
 - **Expected Outcome**: What constitutes PASS
 
-**Smoke tests** are fast tests that don't require GPU deployments (SDK installs, read-only API calls, public endpoints).
+**Smoke tests** are fast tests that don't require GPU deployments (SDK installs, read-only API calls, Model APIs).
 
 Cleanup rules are defined globally at the bottom of TESTS.md. All test resources use the `doc_test_` prefix.
 
