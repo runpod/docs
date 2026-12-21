@@ -34,7 +34,7 @@ Run a test from the testing framework to validate documentation quality.
 | `sdk` | 8 | SDK and API tests |
 | `cli` | 16 | runpodctl tests |
 | `integrations` | 4 | Third-party integrations |
-| `public` | 3 | Public endpoint tests |
+| `public` | 3 | Model API tests |
 | `tutorials` | 9 | End-to-end tutorials |
 
 ## Single Test Execution
